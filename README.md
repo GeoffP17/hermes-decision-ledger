@@ -177,10 +177,17 @@ website. Slash-command reads off the local CLI are redacted (status only).
   test 0.4.0. Treat Windows support as provisional until verified.
 - **macOS** uses the POSIX check path and is expected to work, but was not
   host-verified for 0.4.0 either.
-- **Host verification pending for 0.4.0:** live gateway routing labels,
-  Desktop pane rendering, and `hermes plugins validate` on Hermes 1.0.7 must
-  be confirmed on a real host; see `docs/VALIDATION.md`. The unit suite and
-  PTY console tests pass locally (92 tests).
+- **Host verification (2026-12-19, Hermes 1.0.7 / Python 3.14.9, isolated
+  test home):** plugin enabled at 0.4.0; `hermes plugins validate` all
+  checks pass; doctor OK; 92 unit tests pass on 3.14.9; CLI console
+  end-to-end confirm with verified hash chain; slash label matrix via the
+  real loader (mutations refuse, reads redact off trusted CLI); boundary
+  confirmed in Hermes source (`register_cli_command` consumed only by the
+  CLI argument parser, no gateway/agent/tools references); Board API
+  GET-only with chain ok. Still unverified: live gateway routing
+  end-to-end (real messaging surface), Desktop pane rendering, positive
+  sourced-proposal confirm, Windows/macOS console runs. See
+  `docs/VALIDATION.md` and `CHECKPOINT-0.4.0.md`.
 - The legacy web-dashboard board is kept for hosts that still serve it; the
   standalone dashboard is deprecated upstream, so Desktop is the primary
   board surface going forward.

@@ -5,22 +5,26 @@
   executing/testing the cloned repo code and running git inside it
   (2026-12-19 ~01:03 PST) after a system execution-risk check flagged the
   clone.
-- **Where:** local branch `v0.4.0-repositioning` in
-  `~/workspace/decision-ledger/repo`, based on `6e63bcf` (v0.3.2).
-  **Not pushed. No PR. Catalog untouched. Nothing written to Drive.**
+- **Where:** branch `v0.4.0-repositioning`, based on `6e63bcf` (v0.3.2).
+  Originally built locally in `~/workspace/decision-ledger/repo` as five
+  commits; published 2026-12-19 as a single snapshot commit (`da9835e`)
+  via the GitHub API after Muse's app write access was fixed, and opened
+  as PR #1. The five-commit history is preserved in the patch handed off
+  via Drive (`decision-ledger-0.4.0.patch`), which ChatGPT independently
+  applied and test-verified (92 tests) before publishing. Catalog not yet
+  re-pinned; that follows the merge.
 - **What was built:** Phase 1 compatibility/correctness (slash kwargs tolerance, optional-API guards, lazy DB, single DB-path derivation, UTF-8 console, no REFUSED after committed confirm, permission tightening, explicit read transactions, line-ending-normalized installed-file hashes + regen script, manifest v2, requires_hermes >=0.19); Phase 2 portability (`hermes decision-ledger` foreground console via register_cli_command, sourced proposals confirmable there, standalone fallback with Windows import fix and documented per-platform checks, Desktop read-only board pane + legacy board kept, redacted slash reads + refusal logging, linux/macos/windows claim with Windows/macOS host-unverified); hash-chained operator events with pre-chain migration/anchoring; approval-ledger repositioning (README, plugin.yaml, CHANGELOG-0.4.0.md, catalog draft in docs/catalog-draft-0.4.0.yaml, not submitted). Boundary unchanged: model cannot approve, slash mutations refused, board GET-only, typed review code + digest revalidation preserved.
 - **Verified how:** `python3 -m unittest discover -s tests -p 'test*.py'` → 92 tests, OK (local Python 3.12.3), including 25 new tests: hash-chain tamper detection/migration, routing/redaction matrix, registration/console/manifest/board shape. `node --check` on desktop/plugin.js and dashboard/board.js. API shapes verified against NousResearch/hermes-agent main @ c66caaa2 / v1.0.7 by a research subagent (register_cli_command >=0.8, Desktop SDK >=0.19, manifest v2 fields, catalog schema).
 - **Evidence:** unit suite output summarized above; `docs/VALIDATION.md`
   v0.4.0 section; `CHANGELOG-0.4.0.md`. Baseline v0.3.2 suite: 67 tests OK
   before changes.
-- **Not verified (host-only):** live Hermes 1.0.7 routing labels, Desktop
-  pane rendering, CLI subcommand unreachability from gateway/model,
-  `hermes plugins validate`/`doctor`, Windows/macOS console runs, Python
-  3.14 behavior (local Python 3.12.3).
-- **Next action owner:** user — Phase 0 host checks on Hermes 1.0.7, then
-  explicit approval to push / open PR / re-pin catalog. Decisions flagged
-  for user: requires_hermes floor, legacy dashboard keep/remove (kept in
-  this build), platforms claim.
+- **Not verified at build time (host-only):** superseded by the host
+  verification section below (2026-12-19). Remaining unverified items are
+  listed there.
+- **Next action owner:** user — review and merge PR #1, then catalog
+  re-pin with the merged commit SHA. Decisions flagged for user:
+  requires_hermes floor, legacy dashboard keep/remove (kept in this
+  build), platforms claim.
 
 ## Host verification — 2026-12-19 (Muse via SSH to user's HP)
 
@@ -82,5 +86,7 @@
 - **Still unverified:** live gateway routing labels end-to-end (messaging
   surface, typed CLI through gateway delegation), Desktop pane
   rendering, positive sourced-proposal confirm, Windows/macOS console.
-- **Next action owner:** user — push/PR approval (and catalog re-pin
-  after merge). Host-verification standpoint: branch is ready.
+- **Next action owner:** user — review and merge PR #1 (published
+  2026-12-19 as snapshot commit `da9835e`; documentation discrepancies
+  found by ChatGPT's independent audit reconciled in a follow-up commit
+  on the branch), then catalog re-pin after merge.
