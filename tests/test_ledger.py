@@ -47,7 +47,8 @@ class LedgerTests(Fixture, unittest.TestCase):
         implementation = self.draft("Implement and deploy to production")
         self.assertEqual("approved", self.ledger.get(research["id"])["status"])
         self.assertEqual("proposed", implementation["status"])
-        self.assertIn("Research deployment options only", self.service.command("list demo"))
+        self.assertIn("Research deployment options only",
+                      self.service.command("list demo", platform="cli", session_id="s"))
 
     def test_conditions_survive_and_model_cannot_resolve_them(self):
         item = self.approve(self.draft(conditions=["All tests pass", "User reviews the diff"]))
@@ -206,6 +207,10 @@ class LedgerTests(Fixture, unittest.TestCase):
             self.ledger.get(item["id"])
 
     def test_private_file_permissions(self):
+        # Lazy setup (0.4.0): constructing a Ledger touches no files, so
+        # plugin load cannot fail on read-only storage.
+        self.assertFalse(self.path.exists())
+        self.draft()
         if os.name == "posix":
             self.assertEqual(0o600, self.path.stat().st_mode & 0o777)
 

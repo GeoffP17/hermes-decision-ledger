@@ -1,7 +1,12 @@
 """Small transactional ledger. Interpretation is never promoted by model tool calls.
 
-The local process and filesystem are trusted. Hashes detect accidental changes; they
-are not signatures and do not defend against another process that can edit SQLite.
+The local process and filesystem are trusted. Payload hashes detect accidental
+changes. Since 0.4.0, operator events also form a hash chain: each event digest
+covers the previous head plus the event content, so partial edits, inserted
+events and reordering are detectable on read. Neither mechanism is a signature:
+a same-user writer who can edit SQLite can recompute the whole chain. They raise
+the cost of forgery and catch partial tampering; they do not defend against
+another process with write access to the database.
 """
 from __future__ import annotations
 
@@ -48,18 +53,35 @@ def key(value, name):
     return value.lower()
 
 
+GENESIS = hashlib.sha256(b"decision-ledger:event-chain:v1").hexdigest()
+
+
 class Ledger:
     def __init__(self, path):
+        # No filesystem access at construction: plugin load must not fail on
+        # read-only storage. Setup happens lazily on first connect().
         self.path = Path(path)
-        self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self._ready = False
+
+    def _ensure(self):
+        if self._ready:
+            return
+        parent = self.path.parent
+        parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if os.name == "posix":
+            # Tighten an existing data directory too, not only a fresh one.
+            # This directory is dedicated to this plugin's profile data.
+            try:
+                os.chmod(parent, 0o700)
+            except OSError:
+                pass
         # Do not follow an existing symlink; this is hygiene, not hostile-host isolation.
         if self.path.is_symlink():
             raise LedgerError("ledger path must not be a symlink")
         fd = os.open(self.path, os.O_CREAT | os.O_RDWR, 0o600)
         os.close(fd)
-        if os.name == "posix":
-            os.chmod(self.path, 0o600)
-        with self.connect() as db:
+        self._tighten_files()
+        with self._raw_connect() as db:
             db.executescript("""
               CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
               INSERT OR IGNORE INTO metadata VALUES ('schema', '1');
@@ -69,6 +91,7 @@ class Ledger:
               CREATE TABLE IF NOT EXISTS events (
                 seq INTEGER PRIMARY KEY AUTOINCREMENT, proposal_id TEXT NOT NULL,
                 action TEXT NOT NULL, data TEXT NOT NULL, created_at TEXT NOT NULL,
+                prev_digest TEXT, chain_digest TEXT,
                 FOREIGN KEY(proposal_id) REFERENCES proposals(id));
               CREATE TABLE IF NOT EXISTS pending_reviews (
                 nonce TEXT PRIMARY KEY, proposal_id TEXT NOT NULL,
@@ -80,22 +103,134 @@ class Ledger:
             """)
             if db.execute("SELECT value FROM metadata WHERE key='schema'").fetchone()[0] != "1":
                 raise LedgerError("unsupported ledger schema; refusing to guess")
+            # 0.4.0 migration: event hash-chain columns. Existing events keep
+            # NULL digests (pre-chain history, never rewritten); the first
+            # chained event anchors to a digest of that history. See
+            # _chain_anchor(). Idempotent; safe on every startup.
+            columns = {row[1] for row in db.execute("PRAGMA table_info(events)")}
+            if "prev_digest" not in columns:
+                db.execute("ALTER TABLE events ADD COLUMN prev_digest TEXT")
+            if "chain_digest" not in columns:
+                db.execute("ALTER TABLE events ADD COLUMN chain_digest TEXT")
+            db.commit()
+        self._ready = True
+
+    def _tighten_files(self):
+        if os.name != "posix":
+            return
+        for suffix in ("", "-journal", "-wal", "-shm"):
+            candidate = Path(str(self.path) + suffix)
+            try:
+                if candidate.exists() and not candidate.is_symlink():
+                    os.chmod(candidate, 0o600)
+            except OSError:
+                pass
 
     @contextmanager
-    def connect(self, write=False):
+    def _raw_connect(self):
         db = sqlite3.connect(self.path, timeout=10)
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys=ON")
         try:
-            if write:
-                db.execute("BEGIN IMMEDIATE")
             yield db
-            db.commit()
-        except BaseException:
-            db.rollback()
-            raise
         finally:
             db.close()
+
+    @contextmanager
+    def connect(self, write=False):
+        self._ensure()
+        with self._raw_connect() as db:
+            try:
+                # Explicit transaction either way: one consistent snapshot
+                # for reads, immediate write lock for mutations.
+                db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+                yield db
+                db.commit()
+            except BaseException:
+                db.rollback()
+                raise
+            finally:
+                if write:
+                    self._tighten_files()
+
+    # -- Event hash chain (0.4.0) -------------------------------------------
+    # Each chained event's digest covers the previous head plus its own
+    # content. Pre-0.4.0 events keep NULL digests and form a prefix; the
+    # first chained event anchors to a digest of that prefix, so deleting or
+    # editing pre-chain history after upgrade also breaks verification.
+    # A same-user writer can recompute the entire chain; this detects
+    # partial edits, insertions and reordering, not wholesale forgery.
+
+    @staticmethod
+    def _chain_columns(db):
+        return {row[1] for row in db.execute("PRAGMA table_info(events)")}
+
+    def _chain_anchor(self, db):
+        rows = db.execute(
+            "SELECT seq, proposal_id, action, data, created_at FROM events "
+            "WHERE chain_digest IS NULL ORDER BY seq").fetchall()
+        if not rows:
+            return GENESIS
+        return digest({"pre_chain": [[r[0], r[1], r[2], r[3], r[4]] for r in rows]})
+
+    @staticmethod
+    def _event_digest(prev, proposal_id, action, data, created_at):
+        return digest({"prev": prev, "proposal_id": proposal_id, "action": action,
+                       "data": data, "created_at": created_at})
+
+    def _append_event(self, db, proposal_id, action, data):
+        """Insert one chained event. Caller holds the write transaction."""
+        last = db.execute(
+            "SELECT chain_digest FROM events WHERE chain_digest IS NOT NULL "
+            "ORDER BY seq DESC LIMIT 1").fetchone()
+        prev = last[0] if last else self._chain_anchor(db)
+        created = now()
+        chain = self._event_digest(prev, proposal_id, action, data, created)
+        db.execute(
+            "INSERT INTO events(proposal_id,action,data,created_at,prev_digest,chain_digest) "
+            "VALUES (?,?,?,?,?,?)",
+            (proposal_id, action, canonical(data), created, prev, chain))
+        return chain
+
+    def _verify_chain(self, db):
+        if "chain_digest" not in self._chain_columns(db):
+            total = db.execute("SELECT COUNT(*) FROM events").fetchone()[0]
+            return {"state": "not_started", "head": None, "chained": 0,
+                    "pre_chain": total, "first_bad_seq": None}
+        rows = db.execute(
+            "SELECT seq, proposal_id, action, data, created_at, prev_digest, chain_digest "
+            "FROM events ORDER BY seq").fetchall()
+        pre = [r for r in rows if r["chain_digest"] is None]
+        chained = [r for r in rows if r["chain_digest"] is not None]
+        if chained and pre and pre[-1]["seq"] > chained[0]["seq"]:
+            return {"state": "broken", "head": chained[-1]["chain_digest"],
+                    "chained": len(chained), "pre_chain": len(pre),
+                    "first_bad_seq": next(r["seq"] for r in pre if r["seq"] > chained[0]["seq"])}
+        if not chained:
+            state = "pre_chain" if pre else "empty"
+            return {"state": state, "head": None, "chained": 0,
+                    "pre_chain": len(pre), "first_bad_seq": None}
+        expected = self._chain_anchor(db) if pre else GENESIS
+        for r in chained:
+            try:
+                data = json.loads(r["data"])
+            except (ValueError, TypeError):
+                data = None
+            want = self._event_digest(r["prev_digest"], r["proposal_id"],
+                                      r["action"], data, r["created_at"])
+            if r["prev_digest"] != expected or r["chain_digest"] != want:
+                return {"state": "broken", "head": chained[-1]["chain_digest"],
+                        "chained": len(chained), "pre_chain": len(pre),
+                        "first_bad_seq": r["seq"]}
+            expected = r["chain_digest"]
+        return {"state": "ok", "head": expected, "chained": len(chained),
+                "pre_chain": len(pre), "first_bad_seq": None}
+
+    def chain_status(self):
+        """Verification state of the event hash chain, recomputed on every
+        call: caching would let an out-of-band edit hide behind a stale OK."""
+        with self.connect() as db:
+            return self._verify_chain(db)
 
     def draft(self, project, topic, scope, conditions=None, evidence=None):
         project, topic = key(project, "project"), key(topic, "topic")
@@ -151,7 +286,9 @@ class Ledger:
 
     def get(self, pid):
         with self.connect() as db:
-            return self._read(db, pid)
+            item = self._read(db, pid)
+            item["chain"] = self._verify_chain(db)
+            return item
 
     def list(self, project=None, topic=None, offset=0, limit=50):
         if project is not None:
@@ -172,6 +309,7 @@ class Ledger:
                               args + [limit, offset]).fetchall()
             return {"decisions": [self._read(db, r[0]) for r in rows], "total": total,
                     "next_offset": offset + limit if offset + limit < total else None,
+                    "chain": self._verify_chain(db),
                     "coverage": "registered decisions only; historical completeness unknown",
                     "scope_matching": "exact project/topic keys; semantic overlap across keys is not resolved"}
 
@@ -224,10 +362,8 @@ class Ledger:
                 "actor": "local_operator", "note": note, "replaces": replace}
         if replace:
             old = self._token(db, replace)
-            db.execute("INSERT INTO events(proposal_id,action,data,created_at) VALUES (?,?,?,?)",
-                       (old["id"], "supersede", canonical({**data, "replaced_by": token}), now()))
-        db.execute("INSERT INTO events(proposal_id,action,data,created_at) VALUES (?,?,?,?)",
-                   (item["id"], action, canonical(data), now()))
+            self._append_event(db, old["id"], "supersede", {**data, "replaced_by": token})
+        self._append_event(db, item["id"], action, data)
         return self._read(db, item["id"])
 
 
@@ -295,10 +431,10 @@ class Ledger:
             row = db.execute("SELECT * FROM pending_reviews WHERE nonce=?", (nonce,)).fetchone()
             if not row or row["session_id"] != session_id or row["expires_at"] < time.time():
                 raise LedgerError("confirmation is missing, expired, or belongs to another operator session; preview again")
-            if row["preview_digest"] != digest(preview):
-                raise LedgerError("decision preview or source verification changed; preview again before confirming")
             if row["event_revision"] != db.execute("SELECT COALESCE(MAX(seq),0) FROM events").fetchone()[0]:
                 raise LedgerError("ledger changed after preview; preview again before confirming")
+            if row["preview_digest"] != digest(preview):
+                raise LedgerError("decision preview or source verification changed; preview again before confirming")
             result = self._transition_in_tx(db, row["token"], row["action"],
                      session_id=session_id, command=row["command"] + " -> confirmed " + nonce,
                      replace=row["replace_token"], note=row["note"])

@@ -1,93 +1,97 @@
-# Decision Ledger
+# Decision Ledger — an approval ledger for Hermes
 
-**What you agreed. Nothing extra.**
+**What exactly did I agree to? Nothing extra.**
 
 ![Decision Board running inside the official Hermes web dashboard](docs/decision-board-preview.jpg)
 
-*Actual isolated Hermes dashboard with a test proposal. No user approval was created.*
+*Isolated Hermes dashboard with a test proposal. No user approval was created.
+(0.3.2 screenshot; the 0.4.0 board adds the same read-only view to Hermes
+Desktop and shows hash-chain status.)*
 
-Keep exact project scope, conditions and human confirmation receipts across Hermes sessions. A proposal is a possibility. A confirmed receipt records what the operator reviewed.
+Decision Ledger is an **approval ledger** for Hermes: it keeps **approval
+receipts** — the exact scope, exclusions and conditions you personally
+confirmed — across sessions, so "I approved research" can never quietly become
+"I approved deployment." The model can draft a proposal and read receipts back.
+**The model cannot approve.** Only you, in a foreground terminal, can turn a
+proposal into a receipt, and only after inspecting the exact uncommitted
+preview and typing a one-time review code.
 
-## New in 0.3.2: Decision Board
+This is recordkeeping, not an execution gate: it does not stop the model from
+acting through other tools, and a missing receipt means *unknown*, not denied.
+What it gives you is a durable, checkable answer to "what exactly did I agree
+to?" — with replacements, revocations and condition attestations preserved as
+history instead of overwritten.
 
-A searchable, read-only board in the **Hermes web dashboard** brings your receipts into view: clear status badges, exact scope, conditions and a decision trail. The board never approves, edits or initializes a ledger. Confirmations still require the separate foreground operator console and its existing checks.
+## What's new in 0.4.0
 
-Install the plugin using the normal Hermes plugin workflow, enable it, and open `hermes dashboard`. Look for **Decision Ledger**. The board targets the web dashboard plugin API; native Hermes Desktop/HP installation has not been verified. Existing CLI/tool usage remains available.
+- **Confirmation console as a Hermes CLI command.** Run `hermes decision-ledger`
+  in a foreground terminal on the Hermes host. Same two-step preview → typed
+  review code → digest revalidation as before; no action arguments, so there is
+  nothing for a script or agent to invoke with an approval attached. Proposals
+  with attached conversation evidence can now be confirmed here, because the
+  in-process console can re-verify the source before you confirm.
+- **Standalone fallback kept.** `operator_console.py` still works for one more
+  release (and now imports on Windows). It still refuses evidence-attached
+  proposals — use `hermes decision-ledger` for those.
+- **Decision Board in Hermes Desktop.** A read-only Desktop pane (plus the
+  legacy dashboard board) shows receipts, exact scope, conditions and the
+  decision trail. The board has no approve button and no mutation endpoint; for
+  a pending proposal it only displays the console command.
+- **Event hash chain.** Every operator event (approve/reject/revoke/satisfy/
+  supersede) is hash-chained to the previous one. Reads verify the chain and
+  surface a clear failure state if history was edited, inserted into, deleted
+  from or reordered outside the plugin. Pre-0.4.0 history is marked pre-chain
+  and anchored, never rewritten. See "Honest limits" for what this does and
+  does not prove.
+- **Slash reads redacted off the local CLI.** `/decisions list` and `show` on
+  messaging/Desktop/gateway surfaces now return status/project/topic/token
+  only — scope, conditions and evidence stay on the local CLI and the board.
+  Slash mutations remain refused everywhere; routing labels are not human
+  proof, so they never authorize a state change.
+- **Cross-platform console checks.** POSIX keeps UID/DB-owner/foreground-TTY
+  checks. Windows gets TTY + database reparse-point checks with an explicitly
+  documented same-user profile assumption (see Known issues — Windows is not
+  yet host-verified).
 
-Ask explicitly: “Use Decision Ledger to draft a proposal for personal-website / hosting: Research free hosting options only. Creating accounts, spending money, deploying, and publishing are excluded.” Review in the bundled operator console, then ask a fresh session to retrieve the exact receipt.
+## Working flow
 
-**Honest limits:** capture and recall depend on the assistant using the tool. This is a decision record, not an execution firewall or human identity proof. Missing receipts do not erase direct user instructions. Conditions are operator attestations, not independently verified results. Search covers loaded records; use Load more for older records. The board needs the host dashboard's authentication and displays private scope text to that authenticated session. It does not serve a public website.
-
-Verified in an isolated official Hermes dashboard (source `396fe52b`): real plugin discovery, authenticated API, exact proposed scope, filters/search and responsive layout. Unauthenticated receipt requests return 401; viewing/filtering left database bytes unchanged. No model calls or user approvals were made. Native Desktop/HP installation remains unverified. See [validation evidence](docs/VALIDATION.md).
-
----
-
-## Operator workflow and safeguards
-
-**“I approved research. Why does the agent think I approved deployment?”**
-
-Decision Ledger is a Hermes plugin that keeps model-proposed decisions separate from
-explicit operator-confirmed receipts. It preserves exact scope, exclusions, conditions,
-replacements and revocations across sessions. The model tool can propose and read;
-**it cannot approve**. This is a recordkeeping workflow, not an execution gate.
-
-## Approval guidance fix — November 9, 2026
-
-Human approval on HP uses the separate bundled foreground `operator_console.py`.
-At its prompt enter ONE line `approve ID:DIGEST`, inspect the exact uncommitted
-preview, then personally type `confirm REVIEW_CODE` in that same session if desired.
-Gateway `/decisions approve` and `/decisions confirm` are refused by the source
-identity guard. Model tools draft/read only. Never ask an agent to launch the
-operator or enter confirmation. `/decisions list` and `/decisions show` remain
-readback commands. No source guard relaxation is part of this fix.
-
-## Working flow (Hermes 0.22.4, Linux)
-
-1. Ask Hermes to use `decision_ledger` to propose a decision for project `demo031`,
-   topic `deployment`: “Research options only; do NOT implement or publish.”
-   The proposed decision has an exact `ID:DIGEST` token and is **not approval**.
-2. As the profile's data-owning user on a **foreground terminal**, run the bundled
-   `operator_console.py` from the installed plugin directory:
+1. Ask Hermes explicitly: "Use Decision Ledger to draft a proposal for
+   personal-website / hosting: Research free hosting options only. Creating
+   accounts, spending money, deploying, and publishing are excluded." The
+   proposal has an exact `ID:DIGEST` token and is **not approval**.
+2. In a **foreground terminal** on the Hermes host, run:
 
    ```sh
-   python3 -u /path/to/hermes-home/plugins/decision-ledger/operator_console.py
+   hermes decision-ledger
    ```
 
-   Use the account that owns the Hermes profile's database. For a container install,
-   open an interactive terminal inside that container as its data-owning user first.
-   The console locates data under the same Hermes home as its plugin directory and
-   refuses non-foreground/non-TTY execution or a mismatched database owner.
-3. In the console, enter `list demo031 deployment` (read-only), then
-   `approve ID:DIGEST`. The exact current scope and conditions are displayed in an
+   (Fallback: `python3 -u /path/to/plugins/decision-ledger/operator_console.py`
+   as the user that owns the Hermes profile data. For a container install, open
+   an interactive terminal inside that container as its data-owning user first.)
+3. At the `operator>` prompt, enter `list personal-website hosting` (read-only),
+   then `approve ID:DIGEST`. The exact scope and conditions appear in an
    **UNCOMMITTED PREVIEW**. Nothing has been approved yet.
-4. Only after personally inspecting that preview, enter the displayed `confirm CODE`
-   in that same foreground session within 15 minutes. Or enter `cancel CODE` or
-   `quit` to leave the proposal unapproved. The console validates the live proposal,
-   state revision, nonce, and preview again before committing.
-5. In a later Hermes session, use the registered `decision_ledger` read tool to show
-   the exact receipt. A new proposal to implement or publish is still unapproved.
+4. Only after personally inspecting that preview, enter the displayed
+   `confirm CODE` in that same session within 15 minutes — or `cancel CODE` /
+   `quit` to leave it unapproved. Confirmation revalidates the live proposal,
+   state revision, nonce, preview and (for sourced proposals) the source
+   evidence before committing.
+5. In any later session, ask Hermes to show the receipt. A new proposal to
+   deploy or publish is still unapproved until you confirm it the same way.
 
-**Critical integration limitation:** Hermes 0.22.4 routes live interactive CLI
-`/decisions` commands through its gateway as `platform=local`, with non-null session
-source. The v0.3.1 handler intentionally refuses that route for state changes: the
-gateway cannot establish human-only origin from this context. The shipped standalone
-**foreground local operator console** is the supported real-terminal mutation route.
-Earlier direct-dispatch smoke tests did **not** prove that live gateway `/decisions
-approve` works. Gateway, Desktop, messaging and model tool cannot legitimately use
-the operator console as a plug-in command. Users must launch it themselves. The
-model tool remains draft/read-only; `/decisions list` and `show` remain available.
+Never ask an agent to launch the console or type the confirmation for you.
+Gateway, Desktop, messaging and model-tool approvals are refused by design:
+Hermes routes those surfaces through its gateway, and routing labels cannot
+establish that a human, rather than the model, sent the command.
 
 ### Interactive paste handling
 
-The operator accepts **one line per `operator>` prompt**. Pasting an entire ChatGPT
-answer, console output, or several command lines can queue many unrelated inputs,
-including `quit`. This can result in repeated `REFUSED` messages and may leave
-subsequent text running in the host shell after `quit` exits. Copy exactly **one
-command line** and wait for the next prompt. For a pending confirmation, the operator
-only accepts the review code generated in this same running session; an exited
-session cancels its pending review. A malformed command now prints a one-line error
-rather than reprinting the full menu. This reduces confusion but does **not**
-claim to detect or block every multi-line terminal paste.
+The console accepts **one line per `operator>` prompt**. Pasting a whole chat
+answer or several command lines can queue unrelated inputs, including `quit`,
+and leftover text may run in your shell after the console exits. Copy exactly
+**one command line** and wait for the next prompt. A pending confirmation only
+accepts the review code generated in this same running session; exiting cancels
+it. This reduces confusion but does not claim to block every multi-line paste.
 
 ## Operator console commands
 
@@ -104,74 +108,96 @@ help
 quit
 ```
 
-Finalizing a receipt requires two separate terminal inputs in the same process:
-`approve/reject/revoke/satisfy` produces an uncommitted preview, then `confirm` can
-commit. Preview cancellation, expiration, incorrect code, changed proposal or an
-intervening state transition refuses confirmation. Historical-source-attached proposals
-are deliberately refused by the standalone console because it lacks a trustworthy
-native SessionDB history reader to verify that context.
-
-`satisfy` records an operator's **attestation** about all conditions, not a test.
+Finalizing a receipt requires two separate terminal inputs in the same
+process. Cancellation, expiration, a wrong code, a changed proposal or an
+intervening state transition refuses confirmation. `satisfy` records your
+**attestation** about all conditions, not an independently verified test.
 Replacing an active receipt retires the prior scope even if the new one has
-unfulfilled conditions. A missing receipt means **unknown**, not universal denial.
-This does not revoke unrelated permissions given by any other system or channel.
+unfulfilled conditions. A missing receipt means **unknown**, not universal
+denial, and does not revoke permissions given through any other channel.
 
-## Installation and packaging
+## Installation
 
-Hermes `>=0.22.4` required, with actual native tests on Hermes 0.22.4/Linux.
-The plugin is in this directory: `plugin.yaml`, `__init__.py`, `decision_ledger/`,
-and the bundled standalone `operator_console.py`. No core fork, credentials, external
-network requests, additional Python packages, telemetry, or background services.
-Do not modify the running gateway's Python libraries or relax the approval guard.
+Requires Hermes >= 0.19 (Desktop Plugin SDK); developed against 1.0.7. Newer APIs are feature-detected — on older hosts the standalone `operator_console.py` and legacy dashboard board remain the surfaces. Install through the normal Hermes plugin workflow,
+enable the plugin, and restart Hermes:
 
-After placing this directory in the Hermes profile's plugin folder, use the supported
-`hermes plugins enable decision-ledger`, `hermes plugins doctor decision-ledger`,
-and `hermes plugins validate /path/to/decision-ledger --install-deps` commands as
-appropriate for that installation. `requires_hermes >=0.22.4` is a minimum, not a
-claim that every operating system/later Hermes release has been tested.
+```sh
+hermes plugins enable decision-ledger
+hermes plugins doctor decision-ledger
+```
 
-The local operator script checks the installed runtime file digests, the DB owner's
-UID, and the controlling foreground terminal. It has no command-line action arguments
-and does not register an agent-callable tool or gateway approval shortcut. It can
-be launched only with a deliberate shell invocation; its terminal and same-UID checks
-are **not cryptographic identity or human authentication**.
+No core fork, credentials, external network requests, additional Python
+packages, telemetry, or background services. Receipts live in profile-local
+SQLite at `<HERMES_HOME>/plugin-data/decision-ledger/ledger.sqlite3`, created
+lazily on first use with owner-only permissions where the platform supports
+them. Back up the database before upgrading; do not overwrite newer receipts
+with an older backup.
+
+## Honest limits
+
+- **Recordkeeping, not a gate.** The plugin does not execute approved work,
+  check conditions itself, or stop the model acting via unrelated tools.
+  Capture and recall depend on the assistant using the tool; ask for Decision
+  Ledger explicitly.
+- **Not human identity proof.** TTY/owner checks and the typed review code
+  reduce accidental and remote-UI confusion. They are not cryptographic
+  authentication.
+- **Same-user bypass remains possible.** A process or agent that can run
+  arbitrary Python or write the SQLite file as the same OS user can bypass
+  application checks or forge receipts. The 0.4.0 hash chain makes *partial*
+  edits — changing, inserting, deleting or reordering individual events —
+  detectable on read. It does not stop a same-user attacker who rewrites and
+  recomputes the whole chain, and it is not a signature. Store the profile
+  path securely; do not expose the host terminal or database to untrusted
+  agents.
+- **Evidence is interpretation.** Attached conversation excerpts are
+  re-verified against session history at draft and confirmation time when the
+  host API allows, but the proposal text remains the model's interpretation
+  until you confirm the exact scope.
+- **Conditions are attestations.** `satisfy` records that you said the
+  conditions were met; nothing independently verifies them.
 
 ## Security, privacy, and retention
 
-The plugin stores proposed/confirmed text, selected original conversation evidence,
-source/message IDs, exact command text, and timestamps in profile-local SQLite at
-`<HERMES_HOME>/plugin-data/decision-ledger/ledger.sqlite3`. Some receipt content can
-be sensitive. Conversation excerpt verification may read native session history
-outside the plugin data directory, via Hermes native APIs. No off-machine upload.
-Retention is indefinite until the profile's ledger data is separately managed.
+The plugin stores proposed/confirmed text, selected conversation evidence,
+source/message IDs, exact command text and timestamps in the profile-local
+database above. Some receipt content can be sensitive. Source verification may
+read native session history outside the plugin data directory via Hermes APIs.
+No off-machine upload. Retention is indefinite until you manage the profile's
+ledger data yourself. The board needs the host's authentication and displays
+private scope text to that authenticated session; it does not serve a public
+website. Slash-command reads off the local CLI are redacted (status only).
 
-This is **not** a security sandbox, OS-enforced approval control, permission gate,
-cryptographic human attestation, or tamper-proof audit log. A process or agent that
-can run arbitrary Python or write this SQLite file as the same OS user can bypass
-application-level console checks or forge/edit receipts. UID+TTY checks reduce
-accidental/remote UI confusion but do not make the host unforgeable. The plugin
-does not execute approved deployments, check conditions itself, or stop the model
-from acting via unrelated tools.
+## Known issues
 
-Store the SQLite database and profile path securely. Do not expose the container
-terminal, Podman socket, or DB to untrusted agents. Before upgrade, back up code
-and take a transaction-consistent SQLite snapshot. Do not overwrite newer receipts
-with an older backup. v0.3.1 adds `pending_reviews` without rewriting old receipts.
+- **Windows is implemented but not host-verified.** The console imports and
+  runs its Windows check path (TTY, database exists and is not a reparse
+  point, documented same-user profile ACL assumption instead of POSIX
+  UID/foreground-process-group checks), but no Windows host was available to
+  test 0.4.0. Treat Windows support as provisional until verified.
+- **macOS** uses the POSIX check path and is expected to work, but was not
+  host-verified for 0.4.0 either.
+- **Host verification pending for 0.4.0:** live gateway routing labels,
+  Desktop pane rendering, and `hermes plugins validate` on Hermes 1.0.7 must
+  be confirmed on a real host; see `docs/VALIDATION.md`. The unit suite and
+  PTY console tests pass locally (92 tests).
+- The legacy web-dashboard board is kept for hosts that still serve it; the
+  standalone dashboard is deprecated upstream, so Desktop is the primary
+  board surface going forward.
 
-## Tests and present verification
+## Tests
 
 ```sh
-python3 -m unittest discover -s tests -p 'test*.py' -q
-hermes plugins validate /path/to/decision-ledger --install-deps
+python3 -m unittest discover -s tests -p 'test*.py'
 ```
 
-The corrected source passed **63 isolated tests**, including real scratch-terminal
-preview, confirmation, replay refusal and malformed-input checks. Full official
-Hermes CLI validation with `--install-deps` passed all 15 checks with no warnings
-and a safe security scan. Actual user-observed HP evidence on the earlier installed
-version covers human preview/confirmation, new-session CLI/WebUI retrieval, natural
-use and refusal to expand research-only scope into deployment. This corrected
-package has not been installed on that live host. Catalog CI must validate the
-exact public commit. See `docs/VALIDATION.md` and `docs/SPEC.md` for limitations.
+92 isolated tests: ledger state machine, hash-chain tamper
+detection (partial edit, insertion, deletion, reordering, pre-chain
+migration), slash routing/redaction matrix, registration with and without
+optional host APIs, CLI/standalone console flows including a real-PTY
+two-step confirmation, and board API shape (GET-only). Host-only integration
+scripts in `tests/` (`native_smoke.py`, `process_restart.py`,
+`native_checks.py`, `release_gate.py`) run against a real Hermes checkout and
+are not part of the unit suite.
 
 MIT licensed. No changes to Hermes internals.

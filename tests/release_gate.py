@@ -1,4 +1,8 @@
-"""Negative integration: legacy commands without context cannot record approval."""
+"""Negative integration: commands without trusted context cannot record approval.
+
+0.4.0: also asserts redacted reads on untrusted surfaces when the plugin
+loads. HOST-ONLY; private manager internals may need host adaptation.
+"""
 import json
 import os
 import shutil
@@ -28,6 +32,9 @@ def main():
             item = json.loads(raw)["decision"]
             out = manager._plugin_commands["decisions"]["handler"]("approve " + item["token"])
             assert "require the local" in out, out
+            listing = manager._plugin_commands["decisions"]["handler"]("list legacy")
+            assert "Research only" not in listing, listing  # redacted read
+            assert "PROPOSED" in listing, listing
             current = json.loads(registry.dispatch("decision_ledger", dict(action="show", id=item["id"]), scope=manager.scope_key))["decision"]
             assert current["status"] == "proposed" and current["events"] == []
         else:

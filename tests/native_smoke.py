@@ -3,6 +3,12 @@
 Run in a dependency-equipped interpreter:
   python tests/native_smoke.py /path/to/hermes-agent
 Creates and deletes its own HERMES_HOME. Never uses the production profile.
+
+0.4.0 note: HOST-ONLY script, not part of the unit suite. Hermes 1.0 removed
+SessionDB/hermes_state for plugin authors; if the seeding import below fails
+on a 1.x host, adapt seeding to the host's supported session API there and
+record the result in docs/VALIDATION.md. Do not treat a seeding failure as a
+plugin failure, and do not fake a pass.
 """
 import json
 import os
@@ -32,7 +38,13 @@ def main():
         if choice_available:
             from hermes_cli.plugin_choices import bind_asker, clarify_asker
         from tools.registry import registry
-        from hermes_state import SessionDB
+        try:
+            from hermes_state import SessionDB
+        except ImportError as error:
+            raise SystemExit(
+                "HOST ADAPTATION NEEDED: hermes_state.SessionDB unavailable on this "
+                "Hermes (removed for plugin authors in 1.0). Seed the fixture session "
+                "via the host's supported API, then rerun. Original error: " + str(error))
         from tools import session_search_tool  # noqa: F401 — registers native tool
 
         db = SessionDB(home / "state.db")
@@ -121,6 +133,7 @@ def main():
         assert "[REVOKED]" in revoked
         after = tool(action="show", id=research["id"])["decision"]
         assert [e["action"] for e in after["events"]] == ["approve", "revoke"]
+        assert after["chain"]["state"] == "ok", after["chain"]
         if demo:
             print("5. Revocation changes current status, preserving the original receipt\n" + revoked + "\n")
         print(json.dumps({"native_smoke": "passed", "hermes_commit": (subprocess.run(

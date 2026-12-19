@@ -1,0 +1,57 @@
+# Catalog copy DRAFT for Decision Ledger 0.4.0 — do not submit as-is.
+# For the later plugin-catalog re-pin PR, after host verification and user
+# approval. Schema verified against hermes-agent plugin-catalog README +
+# hermes_cli/plugin_catalog.py (main @ c66caaa2, 2026-12-19). `sha` must be
+# the exact public commit of the merged 0.4.0 release.
+name: decision-ledger
+repo: https://github.com/GeoffP17/hermes-decision-ledger
+sha: "<40-hex exact public commit of merged 0.4.0 — fill at PR time>"
+title: "Decision Ledger"
+version: "0.4.0"
+maintainer: GeoffP17
+tier: community
+category: tools
+requires_hermes: ">=0.19"
+docs_url: https://github.com/GeoffP17/hermes-decision-ledger#readme
+platforms: [linux, macos, windows]
+description: >-
+  Approval ledger for Hermes: approval receipts recording exactly what you
+  agreed to — scope, exclusions, conditions, replacements and revocations —
+  across sessions, so "I approved research" cannot quietly become "I
+  approved deployment". The model drafts proposals and reads receipts; it
+  cannot approve. Only the operator, in a foreground terminal (`hermes
+  decision-ledger`, standalone operator_console.py fallback), can confirm,
+  after inspecting the exact uncommitted preview and typing a one-time
+  review code. Gateway/Desktop/messaging slash mutations are refused by
+  design (routing labels cannot prove human origin) and slash reads there
+  are redacted to status. Read-only Desktop/dashboard Decision Board over a
+  GET-only backend; no approve button anywhere in the UI. Operator events
+  are hash-chained and verified on read: partial edits, insertions,
+  deletions and reordering are detected; pre-0.4.0 history is anchored, not
+  rewritten. Recordkeeping, not an execution gate, sandbox or identity
+  proof: same-user Python/DB access can bypass application checks and
+  recompute the whole chain. No network, credentials, telemetry or
+  background jobs; receipts stay in profile-local SQLite.
+capabilities:
+  provides_tools: [decision_ledger]
+  provides_hooks: []
+  provides_middleware: []
+  requires_env: []
+known_issues:
+  - >-
+    Windows confirmation console implemented in 0.4.0 but not yet
+    host-verified; DB ownership rests on the documented same-user
+    profile-directory ACL assumption instead of POSIX UID checks.
+  - macOS uses the POSIX console path; not host-verified for 0.4.0.
+  - >-
+    Slash-command mutations are refused by design; confirmation requires
+    the foreground operator console. This is the security boundary, not a
+    bug.
+  - >-
+    Not a sandbox, human identity proof, or execution permission gate.
+    Capture and recall depend on the assistant using the tool; a missing
+    receipt means unknown, not denied.
+  - >-
+    Desktop board pane requires the Desktop Plugin SDK (Hermes >= 0.19)
+    and the unified-package desktop half enabled in Capabilities; older
+    hosts fall back to the legacy dashboard board and standalone console.

@@ -1,17 +1,33 @@
 name: decision-ledger
-version: 0.3.2
+version: "0.4.0"
+manifest_version: 2
 author: "GeoffP17 and contributors"
 license: MIT
-requires_hermes: ">=0.22.4"
+homepage: https://github.com/GeoffP17/hermes-decision-ledger
+kind: standalone
+# Desktop Plugin SDK landed in Hermes 0.19; the CLI confirmation console
+# needs register_cli_command (>= 0.8). Everything newer is feature-detected
+# and degrades to the standalone operator console / legacy board, so the
+# floor stays at 0.19 rather than cutting off 0.22/0.23 hosts. Developed
+# against Hermes 1.0.7; see docs/VALIDATION.md for host-verification status.
+requires_hermes: ">=0.19"
+platforms: [linux, macos, windows]
 provides_tools:
   - decision_ledger
+tags: [approval, receipts, decisions, governance, audit]
 description: >-
-  Local decision receipts: models draft/read exact project scope, conditions,
-  replacements and revocations across Hermes sessions. Human operators review
-  and confirm through a separate bundled foreground-only operator_console.py,
-  not through gateway /decisions mutations. On Hermes 0.22.4 the gateway CLI
-  routes /decisions through platform=local and mutation is intentionally refused.
-  SQLite profile data; no network, shell subprocess, model calls, credentials or
-  background jobs from the plugin. Historical evidence is an unconfirmed
-  interpretation until separately checked. Not a sandbox, human identity
-  authenticator or execution permission gate; same-UID Python/DB access can bypass.
+  Approval ledger for Hermes: approval receipts recording exactly what you
+  agreed to — scope, exclusions, conditions, replacements and revocations —
+  across sessions. The model drafts proposals and reads receipts; it cannot
+  approve. Only the operator, in a foreground terminal (`hermes
+  decision-ledger`, standalone operator_console.py fallback), can confirm,
+  after inspecting the exact uncommitted preview and typing a one-time
+  review code. Gateway/Desktop/messaging slash mutations are refused and
+  slash reads there are redacted to status. Read-only Desktop/dashboard
+  Decision Board over a GET-only backend. Operator events are hash-chained;
+  partial tampering is detected on read, pre-0.4.0 history is anchored, not
+  rewritten. SQLite profile data; no network, shell subprocess, model calls,
+  credentials or background jobs from the plugin. Recordkeeping, not an
+  execution gate, sandbox or human identity proof; same-user Python/DB
+  access can bypass application checks and recompute the chain. Windows
+  console implemented but not host-verified in 0.4.0.

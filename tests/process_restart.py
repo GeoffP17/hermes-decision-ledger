@@ -1,4 +1,10 @@
-"""Real Hermes plugin in separate Python processes; synthetic, disposable data only."""
+"""Real Hermes plugin in separate Python processes; synthetic, disposable data only.
+
+0.4.0 note: HOST-ONLY script. SessionDB seeding may need host adaptation on
+Hermes 1.x (see native_smoke.py header). The hardcoded platform="cli",
+source=None dispatch below exercises the handler, NOT live gateway routing;
+routing labels must be verified separately on the host (Phase 0).
+"""
 import json
 import os
 import re
@@ -13,7 +19,12 @@ def worker(root, mode, pid=None):
     sys.path.insert(0, root)
     from hermes_cli.plugins import PluginManager
     from hermes_cli.plugin_command_dispatch import invoke_plugin_command
-    from hermes_state import SessionDB
+    try:
+        from hermes_state import SessionDB
+    except ImportError as error:
+        raise SystemExit(
+            "HOST ADAPTATION NEEDED: hermes_state.SessionDB unavailable on this "
+            "Hermes. Seed via the host's supported session API. Error: " + str(error))
     from tools import session_search_tool  # noqa: F401
     from tools.registry import registry
     if mode == "seed":
