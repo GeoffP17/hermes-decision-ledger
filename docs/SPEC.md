@@ -80,8 +80,15 @@ read-only, typed review code + digest revalidation).
   (`ctx.register_cli_command`, no action arguments). Standalone
   `operator_console.py` remains as fallback for this release; it refuses
   evidence-attached proposals, the CLI console verifies and confirms them.
-- Slash reads off the trusted local CLI are redacted to
-  status/project/topic/token. Routing labels never authorize mutations.
+- Slash reads are always redacted to status/project/topic/token, and the
+  slash handler refuses every mutation unconditionally. Routing labels
+  (including platform="cli", source=None) authorize nothing; Codex
+  reproduced a committed approval by injecting those labels, so
+  foreground-console exclusivity is enforced in the handler. The native
+  choice-panel review path is removed.
+- Approval (including conditional/replacement) and condition attestation
+  fail closed while attached source evidence is changed, missing, or
+  unavailable; reject/revoke remain available.
 - Operator events are hash-chained; verification state is surfaced on read.
   Pre-0.4.0 events are pre-chain history, anchored on first new event, never
   rewritten. Partial tampering is detectable; same-user wholesale

@@ -90,3 +90,23 @@
   2026-12-19 as snapshot commit `da9835e`; documentation discrepancies
   found by ChatGPT's independent audit reconciled in a follow-up commit
   on the branch), then catalog re-pin after merge.
+
+## Security correction checkpoint — 2026-12-19 (Codex finding)
+
+- **Who:** Muse, at the owner's direction, treating Codex's handler-level
+  approval bypass as a release blocker. Codex finding recorded at the top
+  of the Drive Master Brief.
+- **What changed:** slash handler refuses every mutation and redacts every
+  read unconditionally (no trust in caller-supplied routing labels);
+  native choice-panel review removed; approval/attestation fail closed on
+  changed/missing/unavailable source evidence (reject/revoke still
+  available); `release_gate.py` disabled branch reports inconclusive
+  instead of a false-positive pass; integration scripts updated to assert
+  trusted-label refusal and foreground-only confirmation.
+- **Verified:** regression tests reproduce Codex's bypass labels with no
+  state change; 88 unit tests pass locally; checksums regenerated and
+  verified. Prepared on PR #1 branch only.
+- **Not done:** no merge, no catalog re-pin, no deployment, no weakening
+  of HP account isolation, no live-install changes.
+- **Next owner:** Codex independent rerun in a fresh isolated HP home
+  (prioritizing stored-cli gateway routing), then owner merge decision.

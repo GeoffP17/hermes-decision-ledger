@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 
 from decision_ledger.core import Ledger, LedgerError
+from decision_ledger.operator import LocalOperator
 from decision_ledger.plugin import Service
 
 
@@ -26,15 +27,20 @@ class Fixture:
         return self.ledger.draft("demo", topic, scope, conditions)
 
     def command(self, action, item, extra=""):
-        # Existing state-machine tests now execute the real v0.3.1 CLI
-        # two-step sequence. Separate tests assert a preview NEVER mutates.
+        # State-machine tests use the foreground operator protocol directly.
+        # The slash handler is read-only and refuses every mutation,
+        # whatever routing labels are supplied (see test_routing.py).
         session = "operator-test-" + str(threading.get_ident())
-        output = self.service.command(f"{action} {item['token']}" + (" " + extra if extra else ""),
-                                      platform="cli", session_id=session)
-        m = re.search(r"^/decisions confirm (\S+)$", output, re.M)
-        if not m:
-            return output
-        return self.service.command("confirm " + m.group(1), platform="cli", session_id=session)
+        operator = LocalOperator(self.service, session, surface="cli")
+        try:
+            output = operator.run_command(
+                f"{action} {item['token']}" + (" " + extra if extra else ""))
+            m = re.search(r"^  confirm (\S+)$", output, re.M)
+            if not m:
+                return output
+            return operator.run_command("confirm " + m.group(1))
+        except LedgerError as exc:
+            return "Decision Ledger: " + str(exc)
 
     def approve(self, item):
         self.command("approve", item)
@@ -47,8 +53,9 @@ class LedgerTests(Fixture, unittest.TestCase):
         implementation = self.draft("Implement and deploy to production")
         self.assertEqual("approved", self.ledger.get(research["id"])["status"])
         self.assertEqual("proposed", implementation["status"])
-        self.assertIn("Research deployment options only",
-                      self.service.command("list demo", platform="cli", session_id="s"))
+        listing = self.service.command("list demo", platform="cli", session_id="s")
+        self.assertIn("APPROVED", listing)
+        self.assertNotIn("Research deployment options only", listing)
 
     def test_conditions_survive_and_model_cannot_resolve_them(self):
         item = self.approve(self.draft(conditions=["All tests pass", "User reviews the diff"]))
@@ -69,7 +76,7 @@ class LedgerTests(Fixture, unittest.TestCase):
 
     def test_unknown_yes_does_not_approve(self):
         item = self.draft()
-        self.assertIn("/decisions approve", self.service.command("yes", platform="cli", session_id="s"))
+        self.assertIn("foreground terminal", self.service.command("yes", platform="cli", session_id="s"))
         self.assertEqual("proposed", self.ledger.get(item["id"])["status"])
 
     def test_model_status_escalation_rejected(self):
@@ -79,12 +86,13 @@ class LedgerTests(Fixture, unittest.TestCase):
                          "scope": "x", "status": "approved"}))["ok"])
         self.assertEqual(0, self.ledger.list()["total"])
 
-    def test_gateway_desktop_and_unknown_mutations_refused(self):
+    def test_all_slash_mutations_refused_whatever_labels(self):
         item = self.draft()
-        for platform, source, sid in [("telegram", {"sender_id": "owner"}, "s"), ("desktop", None, "s"),
+        for platform, source, sid in [("cli", None, "test"),
+                                       ("telegram", {"sender_id": "owner"}, "s"), ("desktop", None, "s"),
                                        ("", None, "s"), ("cli", {}, "s"), ("cli", None, "")]:
             result = self.service.command("approve " + item["token"], platform=platform, source=source, session_id=sid)
-            self.assertIn("require the local", result)
+            self.assertIn("foreground operator console", result)
             self.assertEqual("proposed", self.ledger.get(item["id"])["status"])
 
     def test_revoke_preserves_history_and_replay_cannot_reapprove(self):
@@ -103,8 +111,8 @@ class LedgerTests(Fixture, unittest.TestCase):
 
     def test_stale_token_refused(self):
         item = self.draft()
-        self.assertIn("incorrect", self.service.command("approve " + item["id"] + ":0000000000000000",
-                     platform="cli", session_id="s"))
+        self.assertIn("incorrect", self.command(
+            "approve", {"token": item["id"] + ":0000000000000000"}))
         self.assertEqual("proposed", self.ledger.get(item["id"])["status"])
 
     def test_duplicate_draft_dedup_and_edit_is_new_immutable_proposal(self):
@@ -262,6 +270,41 @@ class SourceTests(Fixture, unittest.TestCase):
         self.assertEqual("changed_or_missing", changed["source_check"])
         self.assertIn("cannot currently be verified", changed["warning"])
 
+    def test_changed_source_blocks_approval_entirely(self):
+        # Codex finding: a fresh preview after evidence drift still allowed
+        # conditional confirmation. Approval must fail closed while the
+        # attached evidence is changed/missing/unavailable.
+        item = self.sourced_draft()
+        self.messages[1]["content"] = "different"
+        out = self.command("approve", item)
+        self.assertIn("refusing confirmation", out)
+        self.assertIn("changed_or_missing", out)
+        current = self.ledger.get(item["id"])
+        self.assertEqual("proposed", current["status"])
+        self.assertEqual([], current["events"])
+
+    def test_missing_source_blocks_approval_but_not_rejection(self):
+        item = self.sourced_draft()
+        self.service.dispatch = lambda *_: json.dumps({"success": False, "error": "gone"})
+        out = self.command("approve", item)
+        self.assertIn("refusing confirmation", out)
+        self.assertEqual("proposed", self.ledger.get(item["id"])["status"])
+        # Withdrawing/refusing must not be trapped by missing evidence.
+        self.assertIn("[REJECTED]", self.command("reject", item))
+        self.assertEqual("rejected", self.ledger.get(item["id"])["status"])
+
+    def test_source_drift_between_preview_and_confirm_blocks_commit(self):
+        item = self.sourced_draft()
+        operator = LocalOperator(self.service, "op-source", surface="cli")
+        preview = operator.run_command("approve " + item["token"])
+        code = re.search(r"^  confirm (\S+)$", preview, re.M).group(1)
+        self.messages[1]["content"] = "changed after preview"
+        with self.assertRaisesRegex(LedgerError, "refusing confirmation"):
+            operator.run_command("confirm " + code)
+        current = self.ledger.get(item["id"])
+        self.assertEqual("proposed", current["status"])
+        self.assertEqual([], current["events"])
+
     def test_more_context_is_not_source_tampering(self):
         item = self.sourced_draft()
         self.messages.append({"id": 4, "role": "assistant", "content": "A new suggestion", "timestamp": 4})
@@ -292,96 +335,60 @@ class SourceTests(Fixture, unittest.TestCase):
             self.service.source("past-session", 2)
 
 
-class ReviewTests(Fixture, unittest.TestCase):
-    def review(self, item, platform="cli"):
-        return self.service.command("review " + item["id"], platform=platform, session_id="operator")
+class ForegroundExclusivityTests(Fixture, unittest.TestCase):
+    """Codex regression: injected trusted labels must not approve.
 
-    def test_native_review_binds_exact_scope_and_condition(self):
+    Service.command previously accepted platform="cli", source=None and a
+    session id as proof of a local human, so any programmatic caller could
+    approve + confirm. The slash handler now refuses every mutation and
+    redacts every read, whatever labels are supplied; only the foreground
+    operator console can change state.
+    """
+
+    LABELS = [
+        ("cli", None, "test"),          # Codex's exact bypass labels
+        ("cli", None, "operator"),
+        ("telegram", {"sender_id": "owner"}, "s"),
+        ("desktop", None, "s"),
+        ("local", None, "s"),
+        ("", None, ""),
+    ]
+
+    def test_injected_trusted_labels_cannot_approve_or_confirm(self):
         item = self.draft(conditions=["tests pass"])
-        shown = []
-        def pick(question, choices):
-            shown.append((question, choices))
-            return "approve"
-        self.service.ask_choice = pick
-        out = self.review(item)
-        self.assertIn("[CONDITIONAL]", out)
-        self.assertIn(item["scope"], shown[0][0])
-        self.assertIn("tests pass", shown[0][0])
-        self.assertEqual("leave", shown[0][1][0]["value"])
+        for platform, source, sid in self.LABELS:
+            for raw in ("approve " + item["token"],
+                        "review " + item["id"],
+                        "reject " + item["token"],
+                        "revoke " + item["token"],
+                        "satisfy " + item["token"] + " done",
+                        "confirm ANYCODE",
+                        "cancel ANYCODE"):
+                out = self.service.command(raw, platform=platform,
+                                           source=source, session_id=sid)
+                self.assertIn("foreground operator console", out, (platform, raw))
+                self.assertNotIn("[APPROVED]", out)
+                self.assertNotIn("[CONDITIONAL]", out)
         current = self.ledger.get(item["id"])
-        self.assertIn("-> confirmed ", current["events"][0]["data"]["command"])
+        self.assertEqual("proposed", current["status"])
+        self.assertEqual([], current["events"])
 
-    def test_cancel_timeout_unknown_and_keep_have_no_effect(self):
-        for value in (None, "leave", "yes", "", "another-id"):
-            item = self.draft(topic="leave" + str(len(str(value))))
-            self.service.ask_choice = lambda *_: value
-            self.assertIn("This review made no change", self.review(item))
-            self.assertEqual("proposed", self.ledger.get(item["id"])["status"])
-
-    def test_native_rejection_is_retained(self):
-        item = self.draft()
-        self.service.ask_choice = lambda *_: "reject"
-        self.assertIn("[REJECTED]", self.review(item))
-
-    def test_cancel_reports_fresh_state_after_another_session_changes_it(self):
-        for revoked in (False, True):
-            item = self.draft(topic="race" + str(revoked).lower())
-            def race(*_):
-                self.approve(item)
-                if revoked:
-                    self.command("revoke", item)
-                return None
-            self.service.ask_choice = race
-            out = self.review(item)
-            self.assertIn("This review made no change", out)
-            self.assertIn("[REVOKED]" if revoked else "[APPROVED]", out)
-            self.assertNotIn("remains proposed", out)
-
-    def test_missing_choice_panel_leaves_draft(self):
-        item = self.draft()
-        self.assertIn("No native choice panel", self.review(item))
-        self.assertEqual("proposed", self.ledger.get(item["id"])["status"])
-
-    def test_gateway_never_opens_confirmation(self):
-        item = self.draft()
-        def should_not_run(*_):
-            self.fail("gateway opened the choice panel")
-        self.service.ask_choice = should_not_run
-        self.assertIn("require the local", self.review(item, platform="telegram"))
-        self.assertEqual("proposed", self.ledger.get(item["id"])["status"])
-
-    def test_review_rejects_stale_explicit_token(self):
-        item = self.draft()
-        out = self.service.command("review " + item["id"] + ":wrong", platform="cli", session_id="operator")
-        self.assertIn("incorrect decision token", out)
-
-    def test_conflict_during_review_cannot_overwrite_other_approval(self):
-        item = self.draft()
-        competing = self.draft("Another exact scope")
-        def race(*_):
-            self.approve(competing)
-            return "approve"
-        self.service.ask_choice = race
-        self.assertIn("ledger changed after preview", self.review(item))
-        self.assertEqual("proposed", self.ledger.get(item["id"])["status"])
-        self.assertEqual("approved", self.ledger.get(competing["id"])["status"])
-
-    def test_known_conflict_does_not_prompt_again(self):
-        self.approve(self.draft())
-        item = self.draft("Another exact scope")
-        self.service.ask_choice = lambda *_: self.fail("unnecessary confirmation")
-        self.assertIn("an approved decision exists", self.review(item))
+    def test_slash_reads_redacted_even_with_trusted_labels(self):
+        item = self.approve(self.draft())
+        listing = self.service.command("list demo", platform="cli",
+                                       source=None, session_id="test")
+        self.assertNotIn("Research deployment options only", listing)
+        self.assertIn("APPROVED", listing)
+        shown = self.service.command("show " + item["id"], platform="cli",
+                                     source=None, session_id="test")
+        self.assertNotIn("Research deployment options only", shown)
+        self.assertIn("redacted", shown)
 
     def test_model_review_action_refused(self):
         item = self.draft()
-        self.service.ask_choice = lambda *_: self.fail("model opened operator panel")
-        self.assertFalse(json.loads(self.service.tool({"action": "review", "id": item["id"]}))["ok"])
-
-    def test_review_cannot_revive_old_receipt(self):
-        item = self.approve(self.draft())
-        self.command("revoke", item)
-        self.service.ask_choice = lambda *_: self.fail("revoked proposal offered approval")
-        self.assertIn("review only confirms proposed", self.review(item))
+        self.assertFalse(json.loads(
+            self.service.tool({"action": "review", "id": item["id"]}))["ok"])
+        self.assertEqual("proposed", self.ledger.get(item["id"])["status"])
 
 
 if __name__ == "__main__":

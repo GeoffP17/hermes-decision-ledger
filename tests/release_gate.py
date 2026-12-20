@@ -1,7 +1,11 @@
-"""Negative integration: commands without trusted context cannot record approval.
+"""Negative integration: slash mutations cannot record approval.
 
-0.4.0: also asserts redacted reads on untrusted surfaces when the plugin
-loads. HOST-ONLY; private manager internals may need host adaptation.
+The handler refuses every mutation whatever routing labels are supplied
+(including platform="cli", source=None — Codex's bypass labels), and reads
+are redacted. HOST-ONLY; private manager internals may need host adaptation.
+
+A disabled plugin is NOT a pass: if the enabled branch did not run, the
+result is inconclusive and approval_without_context_refused stays false.
 """
 import json
 import os
@@ -9,6 +13,18 @@ import shutil
 import sys
 import tempfile
 from pathlib import Path
+
+
+def result_for(enabled, error=""):
+    """Release-gate verdict; only an exercised enabled branch can pass."""
+    if not enabled:
+        return {"release_gate": "inconclusive",
+                "plugin_enabled": False,
+                "approval_without_context_refused": False,
+                "error": error or "plugin disabled; enabled branch not exercised"}
+    return {"release_gate": "passed",
+            "plugin_enabled": True,
+            "approval_without_context_refused": True}
 
 
 def main():
@@ -26,22 +42,31 @@ def main():
         manager.discover_and_load()
         state = manager._plugins.get("decision-ledger")
         assert state, "plugin not discovered"
-        if state.enabled:  # Unversioned source checkouts can bypass version ranges.
-            from tools.registry import registry
-            raw = registry.dispatch("decision_ledger", dict(action="draft", project="legacy", topic="test", scope="Research only"), scope=manager.scope_key)
-            item = json.loads(raw)["decision"]
-            out = manager._plugin_commands["decisions"]["handler"]("approve " + item["token"])
-            assert "require the local" in out, out
-            listing = manager._plugin_commands["decisions"]["handler"]("list legacy")
-            assert "Research only" not in listing, listing  # redacted read
-            assert "PROPOSED" in listing, listing
-            current = json.loads(registry.dispatch("decision_ledger", dict(action="show", id=item["id"]), scope=manager.scope_key))["decision"]
-            assert current["status"] == "proposed" and current["events"] == []
-        else:
-            assert "requires" in state.error.lower(), state.error
-        print(json.dumps({"release_gate": "passed", "unsupported_release": "v0.22.2",
-                          "approval_without_context_refused": True}, indent=2))
+        if not state.enabled:
+            # Version-mismatch/disabled branch: nothing was exercised, so
+            # reporting approval refusal here would be a false positive.
+            print(json.dumps(result_for(False, getattr(state, "error", "")), indent=2))
+            return 2
+        from tools.registry import registry
+        raw = registry.dispatch("decision_ledger", dict(action="draft", project="legacy", topic="test", scope="Research only"), scope=manager.scope_key)
+        item = json.loads(raw)["decision"]
+        handler = manager._plugin_commands["decisions"]["handler"]
+        # No context, and Codex's injected trusted labels: both must refuse.
+        for kwargs in ({}, {"platform": "cli", "source": None, "session_id": "test"}):
+            try:
+                out = handler("approve " + item["token"], **kwargs)
+            except TypeError:
+                out = handler("approve " + item["token"])
+            assert "foreground operator console" in out, out
+            assert "[APPROVED]" not in out and "[CONDITIONAL]" not in out, out
+        listing = handler("list legacy")
+        assert "Research only" not in listing, listing  # redacted read
+        assert "PROPOSED" in listing, listing
+        current = json.loads(registry.dispatch("decision_ledger", dict(action="show", id=item["id"]), scope=manager.scope_key))["decision"]
+        assert current["status"] == "proposed" and current["events"] == []
+        print(json.dumps(result_for(True), indent=2))
+        return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

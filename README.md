@@ -166,7 +166,10 @@ read native session history outside the plugin data directory via Hermes APIs.
 No off-machine upload. Retention is indefinite until you manage the profile's
 ledger data yourself. The board needs the host's authentication and displays
 private scope text to that authenticated session; it does not serve a public
-website. Slash-command reads off the local CLI are redacted (status only).
+website. Slash-command reads are always redacted (status only), and the slash handler
+refuses every mutation whatever routing labels the caller supplies;
+foreground-console exclusivity is enforced in the handler, not by trusting
+labels such as platform="cli".
 
 ## Known issues
 
@@ -180,14 +183,21 @@ website. Slash-command reads off the local CLI are redacted (status only).
 - **Host verification (2026-12-19, Hermes 1.0.7 / Python 3.14.9, isolated
   test home):** plugin enabled at 0.4.0; `hermes plugins validate` all
   checks pass; doctor OK; 92 unit tests pass on 3.14.9; CLI console
-  end-to-end confirm with verified hash chain; slash label matrix via the
-  real loader (mutations refuse, reads redact off trusted CLI); boundary
+  end-to-end confirm with verified hash chain; boundary
   confirmed in Hermes source (`register_cli_command` consumed only by the
   CLI argument parser, no gateway/agent/tools references); Board API
   GET-only with chain ok. Still unverified: live gateway routing
   end-to-end (real messaging surface), Desktop pane rendering, positive
   sourced-proposal confirm, Windows/macOS console runs. See
   `docs/VALIDATION.md` and `CHECKPOINT-0.4.0.md`.
+- **Security correction (2026-12-19, Codex finding):** the slash handler
+  previously trusted caller-supplied labels (platform="cli", source=None,
+  session id), and Codex reproduced a committed approval by injecting them.
+  The handler now refuses every slash mutation and redacts every slash read
+  unconditionally; the native choice-panel review path is removed. Approval
+  or condition attestation is also refused while attached source evidence is
+  changed, missing, or unavailable (reject/revoke remain available).
+  Regression tests reproduce the bypass labels. See `docs/VALIDATION.md`.
 - The legacy web-dashboard board is kept for hosts that still serve it; the
   standalone dashboard is deprecated upstream, so Desktop is the primary
   board surface going forward.
@@ -198,9 +208,9 @@ website. Slash-command reads off the local CLI are redacted (status only).
 python3 -m unittest discover -s tests -p 'test*.py'
 ```
 
-92 isolated tests: ledger state machine, hash-chain tamper
+88 isolated tests: ledger state machine, hash-chain tamper
 detection (partial edit, insertion, deletion, reordering, pre-chain
-migration), slash routing/redaction matrix, registration with and without
+migration), slash routing/redaction matrix including injected trusted labels, registration with and without
 optional host APIs, CLI/standalone console flows including a real-PTY
 two-step confirmation, and board API shape (GET-only). Host-only integration
 scripts in `tests/` (`native_smoke.py`, `process_restart.py`,

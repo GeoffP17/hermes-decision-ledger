@@ -16,16 +16,17 @@ class ApprovalGuidance(unittest.TestCase):
             self.assertNotIn('Start LOCAL review (does not approve): /decisions approve', out)
         for text in (PROMPT, SCHEMA['description']):
             self.assertIn('operator_console.py', text)
-            self.assertIn('Gateway' if text == SCHEMA['description'] else 'gateway', text)
+            self.assertIn('slash', text.lower())
+            self.assertIn('refus', text.lower())
 
-    def test_gateway_refusal_is_actionable_and_leaves_no_events(self):
+    def test_slash_refusal_is_actionable_and_leaves_no_events(self):
         with tempfile.TemporaryDirectory() as d:
             s = Service(Ledger(Path(d)/'ledger.sqlite3'))
             item=s.ledger.draft('ux','test','Research only',[])
             for action in ('approve '+item['token'], 'confirm MADE_UP'):
                 out=s.command(action, platform='local', source='gateway',session_id='ux')
                 self.assertIn('operator_console.py',out)
-                self.assertIn('read-only',out)
+                self.assertIn('foreground operator console',out)
             current=s.ledger.get(item['id'])
             self.assertEqual(current['status'],'proposed')
             self.assertEqual(current['events'],[])

@@ -24,16 +24,25 @@ approve; slash mutations are still refused; the board is still read-only.
   — never rewritten. Partial edits, insertions, deletions and reordering are
   detected; wholesale same-user recomputation is not (documented, unchanged
   trust model).
-- **Redacted slash reads off the local CLI.** `/decisions list|show` on
-  messaging/Desktop/gateway/unknown surfaces return status, project, topic and
-  token only. Scope, conditions and evidence require the local CLI, the
-  console, or the authenticated board. Refused mutations are logged with
-  surface labels only (never scope or token).
+- **Redacted slash reads; unconditional slash-mutation refusal.**
+  `/decisions list|show` always return status, project, topic and token
+  only, and every slash mutation verb is refused whatever routing labels
+  the caller supplies. (Security correction, 2026-12-19: Codex reproduced
+  a committed approval by injecting platform="cli", source=None labels
+  into the handler; foreground-console exclusivity is now enforced in the
+  handler, and the native choice-panel review path is removed.) Scope,
+  conditions and evidence require the console or the authenticated board.
+  Refused mutations are logged with surface labels only (never scope or
+  token).
+- **Source-evidence fail-closed.** Approval (including conditional and
+  replacement) and condition attestation are refused while attached source
+  evidence is changed, missing, or unavailable; reject/revoke remain
+  available so withdrawal is never trapped by missing evidence.
 
 ## Changed
 
 - Slash handler tolerates new host context kwargs; optional host APIs
-  (`dispatch_tool`, `ask_choice`, system-prompt sections, CLI commands) are
+  (`dispatch_tool`, system-prompt sections, CLI commands) are
   feature-detected, so older/partial hosts degrade instead of failing load.
 - Lazy database creation: plugin load and read-only profile storage no longer
   fail at registration; the ledger file is created on first use. Existing

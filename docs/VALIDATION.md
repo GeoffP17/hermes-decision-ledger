@@ -81,3 +81,45 @@ Still unverified:
   SessionDB seeding may need host adaptation.
 
 Historical sections above describe 0.3.x validation and are unchanged.
+
+## Security correction — December 19, 2026 (Codex finding, release blocker)
+
+Codex's independent handler-level test reproduced a committed approval by
+injecting platform="cli", source=None, session_id="test" into
+`Service.command` (approve + same-session confirm; conditional variant
+also committed). That invalidated the earlier label-trust caveat above:
+the slash handler itself trusted caller-supplied labels.
+
+Corrections, prepared and tested locally on PR #1 (not merged, re-pinned,
+or deployed):
+
+- Foreground-console exclusivity is enforced in the slash handler: every
+  mutation verb (review/approve/reject/revoke/satisfy/confirm/cancel) is
+  refused unconditionally, and list/show are always redacted, whatever
+  routing labels are supplied. The native choice-panel review path is
+  removed; `ask_choice` is no longer wired.
+- Regression tests reproduce Codex's exact bypass labels (including the
+  conditional variant) and assert no state change and no events; reads
+  stay redacted under trusted labels.
+- Source evidence: approval (including conditional/replacement) and
+  condition attestation now fail closed while attached evidence is
+  changed, missing, or unavailable — including drift between preview and
+  confirm and a fresh preview after drift (Codex's second finding).
+  Reject/revoke remain available.
+- `tests/release_gate.py` no longer reports
+  `approval_without_context_refused=true` in the disabled-plugin branch;
+  a disabled plugin yields `release_gate: inconclusive`, exit 2, and the
+  false-positive is covered by unit tests. The enabled branch also
+  asserts refusal under injected trusted labels.
+- Integration scripts (`native_smoke.py`, `process_restart.py`) updated:
+  slash dispatch with trusted labels must refuse; confirmation uses the
+  foreground operator protocol; a preview cannot be confirmed by a later
+  process/session.
+- Unit suite after correction: 88 tests pass locally (panel-review tests
+  removed with the panel path; bypass, source-gate, and release-gate
+  regressions added). Checksums regenerated and verified.
+
+Still unverified: live gateway routing end-to-end, Desktop rendering,
+positive sourced-proposal confirmation on a real host, Windows/macOS.
+Codex's HP rerun in a fresh isolated home remains the independent check;
+HP account isolation was not weakened for this correction.

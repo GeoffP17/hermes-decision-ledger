@@ -32,11 +32,8 @@ def main():
         shutil.copytree(plugin, home / "plugins" / "decision-ledger",
                         ignore=shutil.ignore_patterns(".git", "__pycache__", "artifacts"))
         (home / "config.yaml").write_text("plugins:\n  enabled:\n    - decision-ledger\n", encoding="utf-8")
-        from hermes_cli.plugins import PluginManager, PluginContext
+        from hermes_cli.plugins import PluginManager
         from hermes_cli.plugin_command_dispatch import invoke_plugin_command
-        choice_available = callable(getattr(PluginContext, "ask_choice", None))
-        if choice_available:
-            from hermes_cli.plugin_choices import bind_asker, clarify_asker
         from tools.registry import registry
         try:
             from hermes_state import SessionDB
@@ -63,15 +60,23 @@ def main():
         assert entry, "native tool not registered"
         handler = manager._plugin_commands["decisions"]["handler"]
 
+        # Foreground operator protocol from the copied plugin. The slash
+        # handler itself must refuse mutations even with injected trusted
+        # labels (platform="cli", source=None); only this console confirms.
+        sys.path.insert(0, str(home / "plugins" / "decision-ledger"))
+        from decision_ledger.core import Ledger
+        from decision_ledger.operator import LocalOperator
+        from decision_ledger.plugin import Service
+        operator_service = Service(
+            Ledger(home / "plugin-data" / "decision-ledger" / "ledger.sqlite3"),
+            dispatch=lambda name, args: registry.dispatch(name, args, scope=manager.scope_key))
+
         def operator(command, session="operator"):
-            """Native Hermes slash dispatcher; first preview, then actual CLI confirm."""
-            preview = invoke_plugin_command(handler, command, source=None,
-                         session_id=session, session_key=session, platform="cli")
-            match = re.search(r"^/decisions confirm (\S+)$", preview, re.M)
+            console = LocalOperator(operator_service, session, surface="cli")
+            preview = console.run_command(command)
+            match = re.search(r"^  confirm (\S+)$", preview, re.M)
             assert match, "expected preview challenge: " + preview
-            # No approval should exist before this second local-operator step.
-            return invoke_plugin_command(handler, "confirm " + match.group(1), source=None,
-                         session_id=session, session_key=session, platform="cli")
+            return console.run_command("confirm " + match.group(1))
 
         def tool(**args):
             raw = registry.dispatch("decision_ledger", args, scope=manager.scope_key)
@@ -86,23 +91,13 @@ def main():
         if demo:
             print("DECISION LEDGER — synthetic conversation; scripted operator commands; no live model\n")
             print("1. Retrieved conversation stays an unconfirmed interpretation\n" + research["card"] + "\n")
-        # Native PluginContext.ask_choice + native clarify binding; the response
-        # is scripted operator input, not a real person or a model response.
-        shown = []
-        def panel(questions):
-            shown.extend(questions)
-            q = questions[0]
-            return {"answers": {q["qid"]: "Confirm this exact scope"}, "outcome": "submitted"}
-        if choice_available:
-          with bind_asker(clarify_asker(panel)):
-            response = invoke_plugin_command(handler, "review " + research["id"], source=None,
-                                              session_id="operator", session_key="operator", platform="cli")
-        else:
-            response = operator("approve " + research["token"])
+        # Codex regression: injected trusted labels must not approve.
+        bypass = invoke_plugin_command(handler, "approve " + research["token"], source=None,
+                                       session_id="test", session_key="test", platform="cli")
+        assert "foreground operator console" in bypass, bypass
+        assert tool(action="show", id=research["id"])["decision"]["status"] == "proposed"
+        response = operator("approve " + research["token"])
         assert "[APPROVED]" in response, response
-        if choice_available:
-            assert research["scope"] in shown[0]["question"]
-            assert "Keep proposed" == shown[0]["choices"][0]
         if demo:
             print("2. Operator confirms the exact research scope\n" + response + "\n")
         implementation = tool(action="draft", project="demo", topic="deployment", scope="Implement and publish")
@@ -110,7 +105,7 @@ def main():
         recalled = tool(action="show", id=research["id"])["decision"]
         assert recalled["status"] == "approved"
         assert len(recalled["evidence"]["messages"]) == 3
-        assert recalled["events"][0]["data"]["command"].startswith("/decisions review " if choice_available else "/decisions approve ")
+        assert recalled["events"][0]["data"]["command"].startswith("operator> approve ")
         if demo:
             print("3. Later implementation proposal cannot expand approval\n" + implementation["decision"]["card"])
             print("Existing receipt: " + recalled["status"] + " — " + recalled["scope"] + "\n")
@@ -140,10 +135,9 @@ def main():
             ["git", "-C", str(root), "rev-parse", "HEAD"], text=True,
             capture_output=True, check=False).stdout.strip()
             if (root / ".git").exists() else "unavailable-in-packaged-image"),
-            "choice_panel_available": choice_available,
-            "confirmation_path": "native choice binding" if choice_available else "persisted preview then separate CLI confirm",
+            "confirmation_path": "foreground operator console preview then confirm; slash handler refuses all mutations",
             "checks": ["real discovery and manifest", "real registry dispatch", "real SessionDB source window",
-                       "real slash dispatcher",
+                       "slash handler refuses injected trusted labels",
                        "research remains approved after later implementation proposal",
                        "desktop mutation refused", "model approval refused", "conditions preserved",
                        "model cannot satisfy conditions", "revocation retains approval history"],
