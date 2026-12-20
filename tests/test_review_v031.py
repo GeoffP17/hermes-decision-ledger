@@ -6,7 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from decision_ledger.core import Ledger
+from decision_ledger.core import Ledger, LedgerError
+from decision_ledger.operator import LocalOperator
 from decision_ledger.plugin import Service
 
 
@@ -22,7 +23,18 @@ class ReviewSafety(unittest.TestCase):
         self.tmp.cleanup()
 
     def command(self, command, session='human'):
-        return self.svc.command(command, session_id=session, platform='cli')
+        # Foreground operator protocol; the slash handler refuses mutations
+        # whatever labels are supplied (see test_routing.py).
+        operators = getattr(self, '_operators', None)
+        if operators is None:
+            operators = self._operators = {}
+        operator = operators.get(session)
+        if operator is None:
+            operator = operators[session] = LocalOperator(self.svc, session, surface='cli')
+        try:
+            return operator.run_command(command)
+        except LedgerError as exc:
+            return 'Decision Ledger: ' + str(exc)
 
     def stage(self, action='approve', item=None, replace=None, session='human'):
         item = item or self.item
@@ -30,7 +42,7 @@ class ReviewSafety(unittest.TestCase):
         if replace:
             cmd += ' replace ' + replace
         result = self.command(cmd, session=session)
-        m = re.search(r'^/decisions confirm (\S+)$', result, re.M)
+        m = re.search(r'^  confirm (\S+)$', result, re.M)
         self.assertIsNotNone(m, result)
         return m.group(1), result
 
@@ -42,24 +54,24 @@ class ReviewSafety(unittest.TestCase):
         accepted = self.command('confirm ' + code)
         self.assertIn('[APPROVED]', accepted)
         self.assertEqual(['approve'], [e['action'] for e in self.db.get(self.item['id'])['events']])
-        self.assertIn('missing, expired', self.command('confirm ' + code))
+        self.assertIn('only the preview shown', self.command('confirm ' + code))
 
     def test_wrong_session_cannot_commit_or_cancel(self):
         code, _ = self.stage()
-        self.assertIn('another operator session', self.command('confirm ' + code, session='not-human'))
-        self.assertIn('no matching', self.command('cancel ' + code, session='not-human'))
+        self.assertIn('only the preview shown', self.command('confirm ' + code, session='not-human'))
+        self.assertIn('only this terminal', self.command('cancel ' + code, session='not-human'))
         self.assertEqual('proposed', self.db.get(self.item['id'])['status'])
         self.command('confirm ' + code)
         self.assertEqual('approved', self.db.get(self.item['id'])['status'])
 
     def test_unstaged_confirmation_is_refused(self):
-        self.assertIn('missing, expired', self.command('confirm INVENTED'))
+        self.assertIn('only the preview shown', self.command('confirm INVENTED'))
         self.assertEqual('proposed', self.db.get(self.item['id'])['status'])
 
     def test_cancel_refuses_confirmation_and_preserves_state(self):
         code, _ = self.stage()
         self.assertIn('no decision changed', self.command('cancel ' + code))
-        self.assertIn('missing, expired', self.command('confirm ' + code))
+        self.assertIn('only the preview shown', self.command('confirm ' + code))
         self.assertEqual([], self.db.get(self.item['id'])['events'])
 
     def test_expiration_is_enforced(self):
@@ -69,18 +81,18 @@ class ReviewSafety(unittest.TestCase):
         self.assertIn('expired', self.command('confirm ' + code))
         self.assertEqual('proposed', self.db.get(self.item['id'])['status'])
 
-    def test_review_survives_new_service_and_db_connection(self):
+    def test_preview_cannot_be_confirmed_by_a_new_operator_session(self):
         code, _ = self.stage()
-        restarted = Service(Ledger(self.path))
-        reply = restarted.command('confirm ' + code, platform='cli', session_id='human')
-        self.assertIn('[APPROVED]', reply)
-        self.assertEqual('approved', self.db.get(self.item['id'])['status'])
+        restarted = LocalOperator(Service(Ledger(self.path)), 'human', surface='cli')
+        with self.assertRaisesRegex(LedgerError, 'only the preview shown'):
+            restarted.run_command('confirm ' + code)
+        self.assertEqual('proposed', self.db.get(self.item['id'])['status'])
 
     def test_second_review_invalidates_earlier_challenge(self):
         code1, _ = self.stage()
         code2, _ = self.stage()
         self.assertNotEqual(code1, code2)
-        self.assertIn('missing, expired', self.command('confirm ' + code1))
+        self.assertIn('only the preview shown', self.command('confirm ' + code1))
         self.assertEqual('proposed', self.db.get(self.item['id'])['status'])
         self.assertIn('[APPROVED]', self.command('confirm ' + code2))
 
@@ -129,7 +141,7 @@ class ReviewSafety(unittest.TestCase):
         bad = self.db.draft('review','legacy-giant','A'*3900,['c'*990]*12)
         out = self.command('approve '+bad['token'])
         self.assertIn('too long to review safely',out)
-        self.assertNotIn('/decisions confirm ',out)
+        self.assertNotIn('  confirm ',out)
         self.assertEqual('proposed',self.db.get(bad['id'])['status'])
 
     def test_replacement_preview_and_atomic_commit(self):
@@ -147,7 +159,7 @@ class ReviewSafety(unittest.TestCase):
     def test_model_mutation_and_gateway_confirmation_refused(self):
         code,_ = self.stage()
         self.assertFalse(json.loads(self.svc.tool({'action':'approve','id':self.item['id']}))['ok'])
-        self.assertIn('require the local',self.svc.command('confirm '+code,platform='gateway',session_id='human'))
+        self.assertIn('foreground operator console',self.svc.command('confirm '+code,platform='cli',source=None,session_id='test'))
         self.assertEqual('proposed',self.db.get(self.item['id'])['status'])
 
     def test_source_becomes_unavailable_between_preview_and_confirm(self):
@@ -159,17 +171,18 @@ class ReviewSafety(unittest.TestCase):
                 'scope':'Research only','source_session':'fixture','source_message':1}))
         self.assertTrue(response['ok'])
         item = response['decision']
-        preview = svc.command('approve '+item['token'],platform='cli',session_id='human')
-        code = re.search(r'^/decisions confirm (\S+)$',preview,re.M).group(1)
+        operator = LocalOperator(svc, 'human', surface='cli')
+        preview = operator.run_command('approve '+item['token'])
+        code = re.search(r'^  confirm (\S+)$',preview,re.M).group(1)
         svc.dispatch = lambda *_: json.dumps({'success':False,'error':'gone'})
-        out = svc.command('confirm '+code,platform='cli',session_id='human')
-        self.assertIn('preview or source verification changed',out)
+        with self.assertRaisesRegex(LedgerError, 'refusing confirmation'):
+            operator.run_command('confirm '+code)
         self.assertEqual('proposed',self.db.get(item['id'])['status'])
 
-    def test_local_panel_without_api_uses_same_safe_preview(self):
-        result = self.command('review '+self.item['id'])
-        self.assertIn('No native choice panel',result)
-        self.assertIn('UNCOMMITTED',result)
+    def test_slash_review_is_refused_even_with_trusted_labels(self):
+        result = self.svc.command('review '+self.item['id'], platform='cli',
+                                  source=None, session_id='test')
+        self.assertIn('foreground operator console',result)
         self.assertEqual('proposed',self.db.get(self.item['id'])['status'])
 
 

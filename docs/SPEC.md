@@ -69,3 +69,31 @@ conditional-replacement semantics. See validation for the tested boundary.
 
 Bookkeeping is not permission: routine work already authorized by the user does not need
 another ledger confirmation. The ledger never makes missing receipt evidence into a denial.
+
+## 0.4.0 addendum — December 19, 2026
+
+Supersedes conflicting 0.3.x surface claims above; the confirmation boundary
+is unchanged (model draft/read only, slash mutations refused, board
+read-only, typed review code + digest revalidation).
+
+- Primary confirmation surface: `hermes decision-ledger` foreground console
+  (`ctx.register_cli_command`, no action arguments). Standalone
+  `operator_console.py` remains as fallback for this release; it refuses
+  evidence-attached proposals, the CLI console verifies and confirms them.
+- Slash reads are always redacted to status/project/topic/token, and the
+  slash handler refuses every mutation unconditionally. Routing labels
+  (including platform="cli", source=None) authorize nothing; Codex
+  reproduced a committed approval by injecting those labels, so
+  foreground-console exclusivity is enforced in the handler. The native
+  choice-panel review path is removed.
+- Approval (including conditional/replacement) and condition attestation
+  fail closed while attached source evidence is changed, missing, or
+  unavailable, or the resolved source session identity differs from the
+  stored one; reject/revoke remain available, including without a source
+  reader (standalone console).
+- Operator events are hash-chained; verification state is surfaced on read.
+  Pre-0.4.0 events are pre-chain history, anchored on first new event, never
+  rewritten. Partial tampering is detectable; same-user wholesale
+  recomputation remains possible and disclosed.
+- Desktop board pane is read-only over the GET-only receipts backend; legacy
+  dashboard files are retained for hosts that still serve them.

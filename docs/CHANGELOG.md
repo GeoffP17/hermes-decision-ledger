@@ -1,3 +1,14 @@
+## 0.4.0 — December 19, 2026
+
+Approval-ledger repositioning. Confirmation console as `hermes
+decision-ledger` (standalone `operator_console.py` kept as fallback, Windows
+import crash fixed); Desktop read-only Decision Board; event hash chain with
+pre-chain migration; redacted slash reads off the local CLI; lazy DB
+creation; single DB-path derivation. Boundary unchanged: model cannot
+approve, slash mutations refused, board GET-only. Full notes:
+`CHANGELOG-0.4.0.md`. Windows/macOS and live-host checks pending — see
+`docs/VALIDATION.md`.
+
 ## Approval guidance fix — November 9, 2026
 
 Human approval on HP uses the separate bundled foreground `operator_console.py`.

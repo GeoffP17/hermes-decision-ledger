@@ -36,6 +36,9 @@ class TestForegroundOperator(unittest.TestCase):
                     sys.modules.pop(name, None)
             pid, fd = pty.fork()
             if pid == 0:
+                # Never inherit an outer HERMES_HOME: the console would
+                # target that profile instead of this fixture layout.
+                os.environ.pop('HERMES_HOME', None)
                 os.execl(sys.executable, sys.executable, '-u', str(installed/'operator_console.py'))
             data = b''
             def read_until(needle, timeout=8):

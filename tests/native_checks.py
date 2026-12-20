@@ -1,4 +1,9 @@
-"""Official validator + doctor in a disposable profile; no model calls."""
+"""Official validator + doctor in a disposable profile; no model calls.
+
+0.4.0: run against Hermes 1.0.7 on the host before any catalog re-pin.
+Validator/doctor module paths are host internals; adapt imports there if
+they moved, and record exact output in docs/VALIDATION.md.
+"""
 import json
 import os
 import sys

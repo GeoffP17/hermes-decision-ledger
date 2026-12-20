@@ -1,3 +1,3 @@
-"""Source-backed decision receipts, not inferred permissions."""
+"""Approval receipts: exact agreed scope, not inferred permissions."""
 
-__version__ = "0.3.2"
+__version__ = "0.4.0"
