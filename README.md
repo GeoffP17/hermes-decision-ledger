@@ -1,4 +1,4 @@
-# Decision Ledger — an approval ledger for Hermes
+# Hermes Decision Ledger: Human Approval for AI Decisions
 
 **What exactly did I agree to? Nothing extra.**
 
