@@ -66,6 +66,80 @@ class RegisterTests(unittest.TestCase):
                 self.assertTrue(out["ok"], out)
                 self.assertTrue((Path(d) / "decision-ledger" / "ledger.sqlite3").exists())
 
+    def test_register_ensures_native_reader_for_fresh_cli(self):
+        # Codex host finding: fresh CLI startup had not imported
+        # tools.session_search_tool, so dispatch_tool answered
+        # "Unknown tool: session_search" and sourced approvals failed
+        # closed. Registration must ensure the reader itself.
+        imported = []
+        package = types.ModuleType("tools")
+        reader = types.ModuleType("tools.session_search_tool")
+        from decision_ledger.plugin import _ensure_native_reader
+        with mock.patch.dict(sys.modules,
+                             {"tools": package,
+                              "tools.session_search_tool": reader}):
+            self.assertTrue(_ensure_native_reader())
+        with tempfile.TemporaryDirectory() as d:
+            ctx = FakeCtx()
+            with mock.patch.dict(sys.modules, fake_storage_module(d)), \
+                    mock.patch.dict(register.__globals__,
+                                    {"_ensure_native_reader":
+                                     lambda: imported.append(True)}):
+                register(ctx)
+            self.assertEqual(imported, [True])
+
+    def test_fresh_process_sourced_confirm_without_reader_preload(self):
+        # Cross-process regression (Codex): a fresh process where nothing
+        # preloaded the native reader must still confirm a sourced
+        # proposal, because register() ensures the reader itself.
+        import subprocess
+        script = '''
+import json, sys
+sys.path.insert(0, sys.argv[1])  # fake host root (tools package)
+sys.path.insert(0, sys.argv[2])  # plugin root
+from decision_ledger.core import Ledger
+from decision_ledger.operator import LocalOperator
+from decision_ledger.plugin import Service, register
+
+class Ctx:
+    def dispatch_tool(self, name, args):
+        if "tools.session_search_tool" not in sys.modules:
+            return json.dumps({"error": "Unknown tool: " + name})
+        return json.dumps({"mode": "scroll", "session_id": "prior",
+            "messages": [{"id": 1, "role": "user",
+                          "content": "Research only.", "timestamp": 1}]})
+    def register_tool(self, **kw): pass
+    def register_command(self, name, handler, **kw): pass
+
+ctx = Ctx()
+register(ctx)
+import tempfile, pathlib
+ledger = Ledger(pathlib.Path(tempfile.mkdtemp()) / "ledger.sqlite3")
+service = Service(ledger, dispatch=ctx.dispatch_tool)
+out = json.loads(service.tool({"action": "draft", "project": "demo",
+    "topic": "sourced", "scope": "Research only",
+    "source_session": "prior", "source_message": 1}))
+assert out["ok"], out
+item = out["decision"]
+operator = LocalOperator(service, "fresh", surface="cli")
+preview = operator.run_command("approve " + item["token"])
+code = preview.split("  confirm ", 1)[1].splitlines()[0].strip()
+result = operator.run_command("confirm " + code)
+assert "APPROVED" in result, result
+print("FRESH-PROCESS-SOURCED-OK")
+'''
+        with tempfile.TemporaryDirectory() as d:
+            host = Path(d) / "host"
+            (host / "tools").mkdir(parents=True)
+            (host / "tools" / "__init__.py").write_text("")
+            (host / "tools" / "session_search_tool.py").write_text(
+                "# fake native reader; import registers the tool\n")
+            proc = subprocess.run(
+                [sys.executable, "-c", script, str(host), str(ROOT)],
+                capture_output=True, text=True, timeout=60)
+            self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
+            self.assertIn("FRESH-PROCESS-SOURCED-OK", proc.stdout)
+
     def test_register_without_cli_or_dispatch_still_loads(self):
         with tempfile.TemporaryDirectory() as d:
             ctx = FakeCtx(with_cli=False, with_dispatch=False)

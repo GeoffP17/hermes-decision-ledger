@@ -26,7 +26,8 @@ def worker(root, mode, pid=None):
         raise SystemExit(
             "HOST ADAPTATION NEEDED: hermes_state.SessionDB unavailable on this "
             "Hermes. Seed via the host's supported session API. Error: " + str(error))
-    from tools import session_search_tool  # noqa: F401
+    # Deliberately no session_search_tool preload: the plugin must
+    # ensure the native reader itself on fresh startup (Codex finding).
     from tools.registry import registry
     if mode == "seed":
         db = SessionDB(Path(os.environ["HERMES_HOME"]) / "state.db")

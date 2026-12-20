@@ -42,7 +42,8 @@ def main():
                 "HOST ADAPTATION NEEDED: hermes_state.SessionDB unavailable on this "
                 "Hermes (removed for plugin authors in 1.0). Seed the fixture session "
                 "via the host's supported API, then rerun. Original error: " + str(error))
-        from tools import session_search_tool  # noqa: F401 — registers native tool
+        # Deliberately no session_search_tool preload: the plugin must
+        # ensure the native reader itself on fresh startup (Codex finding).
 
         db = SessionDB(home / "state.db")
         sid = "ledger-history-fixture"

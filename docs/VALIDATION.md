@@ -153,3 +153,23 @@ all corrected here on PR #1 (not merged, re-pinned, or deployed):
 Host integration remains open (native loader, real session reader,
 gateway labels, Desktop/auth, legacy dashboard on an accessible 1.0.7
 runtime). HP account isolation was not weakened.
+
+## Fresh-CLI native reader fix — December 19, 2026
+
+Codex's HP host test on a verified 1.0.7 source archive found valid
+sourced proposals refused at preview in a fresh
+`python -m hermes_cli.main decision-ledger` process:
+`dispatch_tool` answered `{"error": "Unknown tool: session_search"}`
+because nothing had imported `tools.session_search_tool` yet. It failed
+closed; preloading the module made the same proposal work, and the
+integration scripts masked the failure by importing it explicitly.
+
+Fix: the plugin now ensures the native reader itself — at registration
+(when dispatch is available) and again in the CLI console handler —
+via a feature-detected, failure-isolated import of
+`tools.session_search_tool`. Hosts without it keep fail-closed behavior.
+Integration scripts no longer preload the reader. Regression tests:
+registration ensures the reader, and a cross-process sourced confirm
+succeeds with no reader preload. 96 unit tests pass locally; checksums
+regenerated and verified. Prepared on PR #1 only; not merged, re-pinned,
+or deployed. Codex rerun on the corrected head is the independent check.

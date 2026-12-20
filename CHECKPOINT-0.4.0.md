@@ -129,3 +129,17 @@
   isolation change, no live-install changes.
 - **Next owner:** Codex/host integration on an accessible isolated 1.0.7
   runtime, then owner merge decision.
+
+## Fresh-CLI reader checkpoint — 2026-12-19
+
+- **Who:** Muse, at the owner's direction ("fix the blocker"), from
+  Codex's HP host test in the Drive Master Brief.
+- **Blocker:** fresh CLI sourced approval refused because
+  `tools.session_search_tool` was not loaded, so dispatch answered
+  "Unknown tool: session_search" (fail-closed, no unauthorized approval).
+- **Fix:** plugin ensures the native reader at registration and in the
+  CLI handler (feature-detected import); integration scripts no longer
+  preload it; cross-process sourced-confirm regression test without
+  preload added. 96 unit tests pass; checksums verified.
+- **Not done:** no merge, re-pin, deployment, or live-install change.
+- **Next owner:** Codex rerun on corrected head; owner merge decision.

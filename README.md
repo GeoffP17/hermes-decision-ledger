@@ -210,7 +210,7 @@ labels such as platform="cli".
 python3 -m unittest discover -s tests -p 'test*.py'
 ```
 
-94 isolated tests: ledger state machine, hash-chain tamper
+96 isolated tests: ledger state machine, hash-chain tamper
 detection (partial edit, insertion, deletion, reordering, pre-chain
 migration), slash routing/redaction matrix including injected trusted labels, registration with and without
 optional host APIs, CLI/standalone console flows including a real-PTY

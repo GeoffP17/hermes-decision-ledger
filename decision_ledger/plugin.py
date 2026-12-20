@@ -388,6 +388,8 @@ def _cli_handler(service):
             return 2
         import secrets
         from .operator import run_console
+        # Fresh CLI process: nothing else has loaded the native reader yet.
+        _ensure_native_reader()
         return run_console(
             service, "cli-" + secrets.token_hex(18), surface="cli",
             banner=[
@@ -399,6 +401,24 @@ def _cli_handler(service):
     return handler
 
 
+def _ensure_native_reader():
+    """Make the host's session_search tool available to dispatch_tool.
+
+    On a fresh CLI startup nothing has imported tools.session_search_tool
+    yet, so dispatch_tool answers {"error": "Unknown tool: session_search"}
+    and sourced approvals fail closed as "unavailable" (Codex host test,
+    2026-12-19). Importing the host module registers the tool. Feature-
+    detected and failure-isolated: hosts without it keep the fail-closed
+    behavior, and plugin load never depends on it.
+    """
+    try:
+        import importlib
+        importlib.import_module("tools.session_search_tool")
+        return True
+    except Exception:
+        return False
+
+
 def register(ctx):
     # No DB creation or access to user files at import or registration time.
     # Storage resolves lazily on first use via Hermes profile storage, so
@@ -406,6 +426,8 @@ def register(ctx):
     dispatch = getattr(ctx, "dispatch_tool", None)
     if not callable(dispatch):
         dispatch = None  # Sourced drafts then refuse rather than invent evidence.
+    else:
+        _ensure_native_reader()
 
     def ledger_factory():
         try:
