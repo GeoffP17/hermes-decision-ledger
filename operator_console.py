@@ -55,7 +55,7 @@ EXPECTED = {
     "decision_ledger/__init__.py": "272253e9fb4bacdf967f45621e08e2a954fbe18a63f61a5b11a17b10dd989c99",
     "decision_ledger/core.py": "30fec783e91bd0984ae0e03fef6a5da088933bdfcfd8234d9a4e33ab8d18cb64",
     "decision_ledger/operator.py": "b7e740bd007260e028751d6a0a756584a5a7a73ebe9cf2fd70004500a24bc07d",
-    "decision_ledger/plugin.py": "55fbf47ac5c21d36286cf96664ec82e608ac7012b51bcbb34b36346949462f71",
+    "decision_ledger/plugin.py": "5efba2d643e2acfe4ff501936358ade4e84df0e86780fe324a2217153bda2859",
     "decision_ledger/reader.py": "368e3cb938f91873ae6e7cf79b3aec40f3f18f96d34584e1d07d9517f4b04e9b",
     "plugin.yaml": "d15e25caa26498a1b122302a7740e72cc8e6aa395c1a2c14659298f1d6914dbb",
 }
