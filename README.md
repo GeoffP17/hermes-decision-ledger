@@ -196,7 +196,9 @@ labels such as platform="cli".
   The handler now refuses every slash mutation and redacts every slash read
   unconditionally; the native choice-panel review path is removed. Approval
   or condition attestation is also refused while attached source evidence is
-  changed, missing, or unavailable (reject/revoke remain available).
+  changed, missing, or unavailable — including a different resolved
+  session identity with identical messages (reject/revoke remain
+  available, including without a source reader).
   Regression tests reproduce the bypass labels. See `docs/VALIDATION.md`.
 - The legacy web-dashboard board is kept for hosts that still serve it; the
   standalone dashboard is deprecated upstream, so Desktop is the primary
@@ -208,7 +210,7 @@ labels such as platform="cli".
 python3 -m unittest discover -s tests -p 'test*.py'
 ```
 
-88 isolated tests: ledger state machine, hash-chain tamper
+94 isolated tests: ledger state machine, hash-chain tamper
 detection (partial edit, insertion, deletion, reordering, pre-chain
 migration), slash routing/redaction matrix including injected trusted labels, registration with and without
 optional host APIs, CLI/standalone console flows including a real-PTY

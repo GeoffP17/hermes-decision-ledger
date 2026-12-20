@@ -110,3 +110,22 @@
   of HP account isolation, no live-install changes.
 - **Next owner:** Codex independent rerun in a fresh isolated HP home
   (prioritizing stored-cli gateway routing), then owner merge decision.
+
+## Codex retest correction checkpoint — 2026-12-19
+
+- **Who:** Muse, at the owner's direction, from Codex's independent
+  retest recorded at the top of the Drive Master Brief.
+- **What changed:** source-session identity verified (resolved session id
+  must match stored evidence); sourced reject/revoke allowed without a
+  source reader (standalone included), approve/satisfy still require one;
+  release-gate unlabeled fallback removed (inconclusive, exit 2);
+  regression tests for session mismatch, sourced satisfy drift, no-reader
+  withdrawals, and actual gate exit; PTY child clears inherited
+  HERMES_HOME.
+- **Verified:** 94 unit tests pass locally (including with outer
+  HERMES_HOME set); checksums regenerated and verified; prepared on PR #1
+  branch only.
+- **Not done:** no merge, no catalog re-pin, no deployment, no HP account
+  isolation change, no live-install changes.
+- **Next owner:** Codex/host integration on an accessible isolated 1.0.7
+  runtime, then owner merge decision.

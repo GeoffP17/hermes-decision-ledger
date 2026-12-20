@@ -242,7 +242,9 @@ class SourceTests(Fixture, unittest.TestCase):
 
     def dispatch(self, name, args):
         self.assertEqual("session_search", name)
-        return json.dumps({"mode": "scroll", "session_id": "past-session", "messages": self.messages})
+        return json.dumps({"mode": "scroll",
+                           "session_id": getattr(self, "resolved_session", "past-session"),
+                           "messages": self.messages})
 
     def sourced_draft(self):
         return json.loads(self.service.tool({"action": "draft", "project": "demo", "topic": "deployment",
@@ -304,6 +306,43 @@ class SourceTests(Fixture, unittest.TestCase):
         current = self.ledger.get(item["id"])
         self.assertEqual("proposed", current["status"])
         self.assertEqual([], current["events"])
+
+    def test_session_identity_mismatch_blocks_approval(self):
+        # Codex retest: identical message fields under a different resolved
+        # session id (lineage rebind) must not read as "unchanged".
+        item = self.sourced_draft()
+        self.resolved_session = "rebound-session"
+        view = self.service.view(self.ledger.get(item["id"]))
+        self.assertEqual("changed_or_missing", view["source_check"])
+        out = self.command("approve", item)
+        self.assertIn("refusing confirmation", out)
+        current = self.ledger.get(item["id"])
+        self.assertEqual("proposed", current["status"])
+        self.assertEqual([], current["events"])
+
+    def test_session_identity_mismatch_blocks_satisfy(self):
+        item = json.loads(self.service.tool(
+            {"action": "draft", "project": "demo", "topic": "conditional",
+             "scope": "Research only", "conditions": ["tests pass"],
+             "source_session": "past-session", "source_message": 2}))["decision"]
+        self.assertIn("[CONDITIONAL]", self.command("approve", item))
+        self.resolved_session = "rebound-session"
+        out = self.command("satisfy", item, "tests passed")
+        self.assertIn("refusing confirmation", out)
+        self.assertEqual("conditional", self.ledger.get(item["id"])["status"])
+
+    def test_sourced_satisfy_drift_blocks_attestation(self):
+        item = json.loads(self.service.tool(
+            {"action": "draft", "project": "demo", "topic": "drift",
+             "scope": "Research only", "conditions": ["tests pass"],
+             "source_session": "past-session", "source_message": 2}))["decision"]
+        self.assertIn("[CONDITIONAL]", self.command("approve", item))
+        self.messages[1]["content"] = "changed after approval"
+        out = self.command("satisfy", item, "tests passed")
+        self.assertIn("refusing confirmation", out)
+        current = self.ledger.get(item["id"])
+        self.assertEqual("conditional", current["status"])
+        self.assertEqual(["approve"], [e["action"] for e in current["events"]])
 
     def test_more_context_is_not_source_tampering(self):
         item = self.sourced_draft()

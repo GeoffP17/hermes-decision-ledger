@@ -140,6 +140,30 @@ class ConsoleTests(Fixture, unittest.TestCase):
         self.assertIn("APPROVED", out)
         self.assertEqual(self.ledger.get(item["id"])["status"], "approved")
 
+    def test_standalone_sourced_withdrawals_without_reader(self):
+        # Safe reject/revoke must not be trapped by a missing source reader,
+        # even in the standalone console; approve/satisfy still refuse.
+        def confirm(operator, raw):
+            preview = operator.run_command(raw)
+            code = preview.split("  confirm ", 1)[1].splitlines()[0].strip()
+            return operator.run_command("confirm " + code)
+
+        rejected = self._sourced_draft()
+        standalone = LocalOperator(Service(self.ledger), "s1", surface="standalone")
+        self.assertIn("REJECTED", confirm(standalone, "reject " + rejected["token"]))
+        self.assertEqual(self.ledger.get(rejected["id"])["status"], "rejected")
+
+        approved = self._sourced_draft()
+        def dispatch(name, args):
+            return json.dumps({"mode": "scroll", "session_id": "prior", "messages": [
+                {"id": 1, "role": "user", "content": "Research only.",
+                 "timestamp": "2026-12-19T00:00:00Z"}]})
+        cli = LocalOperator(Service(self.ledger, dispatch=dispatch), "s2", surface="cli")
+        self.assertIn("APPROVED", confirm(cli, "approve " + approved["token"]))
+        standalone2 = LocalOperator(Service(self.ledger), "s3", surface="standalone")
+        self.assertIn("REVOKED", confirm(standalone2, "revoke " + approved["token"]))
+        self.assertEqual(self.ledger.get(approved["id"])["status"], "revoked")
+
     def test_run_console_loop_two_step(self):
         item = self.draft()
         answers = iter(["approve " + item["token"], None, "quit"])

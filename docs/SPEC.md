@@ -88,7 +88,9 @@ read-only, typed review code + digest revalidation).
   choice-panel review path is removed.
 - Approval (including conditional/replacement) and condition attestation
   fail closed while attached source evidence is changed, missing, or
-  unavailable; reject/revoke remain available.
+  unavailable, or the resolved source session identity differs from the
+  stored one; reject/revoke remain available, including without a source
+  reader (standalone console).
 - Operator events are hash-chained; verification state is surfaced on read.
   Pre-0.4.0 events are pre-chain history, anchored on first new event, never
   rewritten. Partial tampering is detectable; same-user wholesale

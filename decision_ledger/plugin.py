@@ -118,7 +118,12 @@ class Service:
             try:
                 live = self.source(evidence["session_id"], evidence["message_id"])
                 by_id = {m["id"]: m for m in live["messages"]}
-                intact = all(by_id.get(m["id"]) == m for m in evidence["messages"])
+                # Session identity is part of the evidence: identical
+                # message fields under a different resolved session id
+                # (e.g. a lineage rebind) are not the stored original.
+                intact = (live.get("session_id") == evidence["session_id"]
+                          and all(by_id.get(m["id"]) == m
+                                  for m in evidence["messages"]))
                 item["source_check"] = "unchanged" if intact else "changed_or_missing"
             except (ValueError, TypeError, KeyError, OSError, RuntimeError):
                 item["source_check"] = "unavailable"

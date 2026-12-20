@@ -115,11 +115,14 @@ class LocalOperator:
         elif words:
             raise LedgerError("unexpected trailing words")
         item = self.ledger.get(token.split(":", 1)[0])
-        if item.get("evidence") and not self.service.dispatch:
+        if item.get("evidence") and not self.service.dispatch \
+                and action in ("approve", "satisfy"):
             # No native session reader on this surface: never accept a sourced
-            # approval when the original exchange cannot be re-verified.
-            # The in-process `hermes decision-ledger` console has dispatch and
-            # verifies the snapshot during preview instead.
+            # approval/attestation when the original exchange cannot be
+            # re-verified. The in-process `hermes decision-ledger` console
+            # has dispatch and verifies the snapshot during preview instead.
+            # Reject/revoke are safe withdrawals and remain available here:
+            # missing evidence must never trap a decision in force.
             raise LedgerError(
                 "refusing sourced decision: original conversation cannot be verified "
                 "in the standalone console; use `hermes decision-ledger` in a foreground terminal")

@@ -123,3 +123,33 @@ Still unverified: live gateway routing end-to-end, Desktop rendering,
 positive sourced-proposal confirmation on a real host, Windows/macOS.
 Codex's HP rerun in a fresh isolated home remains the independent check;
 HP account isolation was not weakened for this correction.
+
+## Codex retest corrections — December 19, 2026
+
+Codex's independent retest at head 583609d passed the slash-bypass,
+redaction, drift, and disabled-release-gate checks, with three findings,
+all corrected here on PR #1 (not merged, re-pinned, or deployed):
+
+- **Source-session identity:** `Service.view` compared message fields by
+  ID but ignored the resolved session id, so identical messages under a
+  rebound session read as "unchanged" and allowed approval/conditional/
+  satisfy. Identity is now part of the evidence check; a different
+  resolved session id is `changed_or_missing` and fails closed.
+- **No-reader withdrawals:** the standalone console blocked sourced
+  reject/revoke when no dispatch reader existed. Only approve/satisfy
+  require a reader now; safe withdrawals work without one.
+- **Release-gate fallback:** the enabled branch retried without routing
+  labels on TypeError, which could falsely establish labeled integration
+  success. It now reports inconclusive (exit 2,
+  `labeled_integration_exercised=false`); no unlabeled retry.
+- Permanent regression tests added per Codex's recommendation: session
+  mismatch (approve + satisfy), sourced satisfy drift, no-reader
+  reject/revoke, unlabeled-fallback verdict, and actual release-gate
+  subprocess exit with a synthetic disabled PluginManager. PTY test child
+  clears inherited `HERMES_HOME` so it cannot target another profile.
+- Unit suite after correction: 94 tests pass locally, including with an
+  outer `HERMES_HOME` set. Checksums regenerated and verified.
+
+Host integration remains open (native loader, real session reader,
+gateway labels, Desktop/auth, legacy dashboard on an accessible 1.0.7
+runtime). HP account isolation was not weakened.

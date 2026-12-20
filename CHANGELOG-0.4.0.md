@@ -36,8 +36,10 @@ approve; slash mutations are still refused; the board is still read-only.
   token).
 - **Source-evidence fail-closed.** Approval (including conditional and
   replacement) and condition attestation are refused while attached source
-  evidence is changed, missing, or unavailable; reject/revoke remain
-  available so withdrawal is never trapped by missing evidence.
+  evidence is changed, missing, or unavailable, or the resolved source
+  session identity differs from the stored one (lineage rebind); reject/
+  revoke remain available — including in the standalone console without a
+  source reader — so withdrawal is never trapped by missing evidence.
 
 ## Changed
 
